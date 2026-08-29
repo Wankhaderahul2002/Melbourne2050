@@ -1,9 +1,24 @@
 from django.urls import path
 
-from .views import health_check, team_members
+from .views import (
+    health_check,
+    liveability_calculate,
+    liveability_config,
+    team_members,
+)
 
 
 urlpatterns = [
     path("health/", health_check, name="health-check"),
     path("team/", team_members, name="team-members"),
+    path(
+        "v1/liveability/config/",
+        liveability_config,
+        name="liveability-config",
+    ),
+    path(
+        "v1/liveability/calculate/",
+        liveability_calculate,
+        name="liveability-calculate",
+    ),
 ]
