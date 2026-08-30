@@ -1,0 +1,33 @@
+:root {
+  --color-bg: #06111f;
+  --color-navbar: #071725;
+  --color-surface: #0b1b2b;
+  --color-surface-dark: #071420;
+
+  --color-primary: #11c7bd;
+  --color-primary-hover: #18d8cd;
+
+  --color-text: #e9eef6;
+  --color-text-secondary: #7890a5;
+  --color-muted: #718ca3;
+
+  --color-border: #154352;
+
+  --font-body:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+
+  --font-display:
+    Georgia,
+    "Times New Roman",
+    serif;
+
+  --container-width: 1440px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
