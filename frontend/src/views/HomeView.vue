@@ -1,56 +1,122 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import api from '@/services/api'
 
+import AppNavbar from '@/components/AppNavbar.vue'
+import PageState from '@/components/PageState.vue'
+import HomeHero from '@/components/home/HomeHero.vue'
+import HomeStart from '@/components/home/HomeStart.vue'
+import HomeDiscovery from '@/components/home/HomeDiscovery.vue'
+
+import { getHomeContent } from '@/services/home'
+
+const home = ref(null)
 const loading = ref(true)
 const error = ref(null)
-const backendStatus = ref(null)
 
-onMounted(async () => {
+async function loadHomeContent() {
+  loading.value = true
+  error.value = null
+
   try {
-    backendStatus.value = await api.get('/health/')
+    const response = await getHomeContent()
+    home.value = response.data
   } catch (err) {
-    console.error(err)
-    error.value = 'Unable to connect to the backend.'
+    console.error('Failed to load home content:', err)
+
+    /*
+     * Development-only fallback.
+     * Production still requires the backend API.
+     */
+    if (import.meta.env.DEV) {
+      home.value = {
+        project_name: 'Melbourne Liveability',
+        data_label: 'OPEN DATA',
+        start_year: 2026,
+        end_year: 2050,
+
+        hero: {
+          title: 'Find the Melbourne area that fits your life.',
+          description:
+            'This platform helps people with different needs explore suitable places to live across Greater Melbourne. It combines population change, housing conditions, climate and environment data into an interactive map, so you can compare areas today and see how your options may change from 2026 to 2050.',
+        },
+
+        dimensions: [
+          {
+            key: 'population',
+            label: 'Population & growth',
+          },
+          {
+            key: 'housing',
+            label: 'Housing',
+          },
+          {
+            key: 'climate',
+            label: 'Climate & environment',
+          },
+        ],
+
+        tutorial: {
+          title: 'Three steps to your result',
+          media_url: '',
+          steps: [
+            'Adjust requirements',
+            'Choose a year',
+            'Select an area',
+          ],
+        },
+
+        discovery_cards: [
+          {
+            order: 1,
+            title: 'Find areas that fit you',
+            description:
+              'Set your requirements to explore Melbourne areas that match your priorities.',
+          },
+          {
+            order: 2,
+            title: 'Understand each area',
+            description:
+              'Compare population, housing and climate conditions across Melbourne.',
+          },
+          {
+            order: 3,
+            title: 'Look ahead to 2050',
+            description:
+              'Explore how Melbourne’s liveability conditions are projected to change toward 2050.',
+          },
+        ],
+      }
+    } else {
+      error.value = 'We could not load the page content. Please try again.'
+    }
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadHomeContent)
 </script>
 
 <template>
-  <main>
-    <h1>Melbourne 2050</h1>
-    <p>Future Liveability Simulator</p>
+  <div class="home-page">
+    <PageState v-if="loading" type="loading" message="Loading Melbourne Liveability…" />
 
-    <p v-if="loading">Connecting to backend...</p>
+    <PageState v-else-if="error" type="error" :message="error" @retry="loadHomeContent" />
 
-    <p v-else-if="error">
-      {{ error }}
-    </p>
+    <template v-else>
+      <AppNavbar :project-name="home.project_name" :data-label="home.data_label" />
 
-    <div v-else>
-      <p>Frontend is running successfully.</p>
-      <p>Backend status: {{ backendStatus.status }}</p>
-      <p>Service: {{ backendStatus.service }}</p>
-    </div>
-  </main>
+      <main>
+        <HomeHero :home="home" />
+        <HomeStart />
+        <HomeDiscovery :cards="home.discovery_cards" />
+      </main>
+    </template>
+  </div>
 </template>
 
 <style scoped>
-main {
-  max-width: 900px;
-  margin: 80px auto;
-  padding: 24px;
-  font-family: Arial, sans-serif;
-}
-
-h1 {
-  font-size: 42px;
-  margin-bottom: 8px;
-}
-
-p {
-  font-size: 18px;
+.home-page {
+  min-height: 100vh;
 }
 </style>
