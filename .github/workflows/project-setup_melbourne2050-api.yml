@@ -3,7 +3,7 @@ name: Build and deploy Django backend to Azure Web App - melbourne2050-api
 on:
   push:
     branches:
-      - project-setup
+      - main
   workflow_dispatch:
 
 jobs:
