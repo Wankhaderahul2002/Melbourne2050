@@ -36,6 +36,7 @@ class HomeApiTests(APITestCase):
                 "discovery_cards",
             ],
         )
+        self.assertEqual(response.data["data"]["end_year"], 2052)
 
     def test_home_endpoint_returns_dimensions_in_order(self):
         response = self.client.get(reverse("home"))

@@ -5,7 +5,7 @@ HOME_PAGE_CONTENT = {
     "project_name": "Melbourne Liveability",
     "data_label": "OPEN DATA",
     "start_year": 2026,
-    "end_year": 2050,
+    "end_year": 2052,
     "hero": {
         "title": "Find the Melbourne area that fits your life.",
         "description": (
