@@ -26,7 +26,7 @@ defineProps({
     <nav class="nav-links" aria-label="Main navigation">
       <RouterLink to="/">Home</RouterLink>
       <RouterLink to="/today">Today</RouterLink>
-      <RouterLink to="/projection">To 2050</RouterLink>
+      <RouterLink to="/projection">Future Projections</RouterLink>
     </nav>
   </header>
 </template>

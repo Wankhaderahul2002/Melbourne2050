@@ -1,18 +1,91 @@
 <script setup>
-defineProps({
+import { computed } from 'vue'
+
+const props = defineProps({
   score: {
     type: Number,
     default: 0,
   },
-  label: {
-    type: String,
-    default: 'Liveability score',
-  },
+
   areaName: {
     type: String,
     default: '',
   },
+
+  year: {
+    type: Number,
+    default: 2026,
+  },
+
+  populationScore: {
+    type: Number,
+    default: 0,
+  },
+
+  housingScore: {
+    type: Number,
+    default: 0,
+  },
+
+  climateScore: {
+    type: Number,
+    default: 0,
+  },
 })
+
+function getScoreCategory(score) {
+  if (score >= 85) {
+    return {
+      label: 'Recommended',
+      color: '#8b5cf6',
+    }
+  }
+
+  if (score >= 65) {
+    return {
+      label: 'High',
+      color: '#2f8f7b',
+    }
+  }
+
+  if (score >= 40) {
+    return {
+      label: 'Medium',
+      color: '#d99a2b',
+    }
+  }
+
+  return {
+    label: 'Low',
+    color: '#b84a4a',
+  }
+}
+
+const overallCategory = computed(() =>
+  getScoreCategory(props.score),
+)
+
+const scoreRingStyle = computed(() => ({
+  background: `conic-gradient(
+    ${overallCategory.value.color} ${Math.min(Math.max(props.score, 0), 100) * 3.6}deg,
+    #162b3b 0deg
+  )`,
+}))
+
+function barStyle(score) {
+  const category = getScoreCategory(score)
+
+  return {
+    width: `${Math.min(Math.max(score, 0), 100)}%`,
+    background: category.color,
+  }
+}
+
+function formatScore(score) {
+  return Number.isInteger(score)
+    ? score
+    : score.toFixed(1)
+}
 </script>
 
 <template>
@@ -25,25 +98,83 @@ defineProps({
       <h3>Liveability Score</h3>
     </div>
 
-    <!-- No suburb selected yet -->
+    <!-- No suburb selected -->
     <div v-if="!areaName" class="empty-state">
-      <span class="empty-icon" aria-hidden="true"></span>
+      <span class="empty-icon" aria-hidden="true" />
 
       <p>
         Select an area on the map to see how well it meets your requirements.
       </p>
     </div>
 
-    <!-- Suburb selected -->
-    <div v-else class="score-result">
-      <div>
-        <p class="area-label">Selected area</p>
-        <h4>{{ areaName }}</h4>
+    <!-- Selected suburb -->
+    <div v-else class="score-content">
+      <div class="score-overview">
+        <div class="score-ring" :style="scoreRingStyle">
+          <div class="score-ring-inner">
+            <strong>{{ Math.round(score) }}</strong>
+            <span>/ 100</span>
+          </div>
+        </div>
+
+        <div class="area-details">
+          <h4>{{ areaName }}</h4>
+
+          <span class="active-year">
+            Active year · {{ year }}
+          </span>
+
+          <span class="score-category" :style="{
+            color: overallCategory.color,
+            borderColor: overallCategory.color,
+          }">
+            {{ overallCategory.label }}
+          </span>
+        </div>
       </div>
 
-      <div class="score-value">
-        <strong>{{ Math.round(score) }}</strong>
-        <span>/100</span>
+      <div class="factor-list">
+        <div class="factor">
+          <div class="factor-heading">
+            <span>Population match</span>
+
+            <strong>
+              {{ formatScore(populationScore) }} / 100
+            </strong>
+          </div>
+
+          <div class="factor-track">
+            <div class="factor-fill" :style="barStyle(populationScore)" />
+          </div>
+        </div>
+
+        <div class="factor">
+          <div class="factor-heading">
+            <span>Housing match</span>
+
+            <strong>
+              {{ formatScore(housingScore) }} / 100
+            </strong>
+          </div>
+
+          <div class="factor-track">
+            <div class="factor-fill" :style="barStyle(housingScore)" />
+          </div>
+        </div>
+
+        <div class="factor">
+          <div class="factor-heading">
+            <span>Climate match</span>
+
+            <strong>
+              {{ formatScore(climateScore) }} / 100
+            </strong>
+          </div>
+
+          <div class="factor-track">
+            <div class="factor-fill" :style="barStyle(climateScore)" />
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -60,11 +191,10 @@ defineProps({
 }
 
 .score-heading {
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 }
 
-.score-label,
-.area-label {
+.score-label {
   margin: 0 0 5px;
 
   color: var(--color-primary);
@@ -122,38 +252,161 @@ defineProps({
   border-radius: 50%;
 }
 
-.score-result {
+.score-content {
+  width: 100%;
+}
+
+.score-overview {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
+  gap: 18px;
+
+  margin-bottom: 24px;
 }
 
-.score-result h4 {
-  margin: 0;
+.score-ring {
+  width: 82px;
+  height: 82px;
 
-  font-family: var(--font-display);
-  font-size: 20px;
-}
-
-.score-value {
   flex-shrink: 0;
 
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
+  padding: 6px;
 
-  color: var(--color-primary);
+  border-radius: 50%;
 }
 
-.score-value strong {
+.score-ring-inner {
+  width: 100%;
+  height: 100%;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+
+  border-radius: 50%;
+
+  background: var(--color-surface);
+}
+
+.score-ring-inner strong {
+  color: var(--color-text);
+
   font-family: var(--font-display);
-  font-size: 34px;
+  font-size: 25px;
   line-height: 1;
 }
 
-.score-value span {
+.score-ring-inner span {
+  margin-top: 4px;
+
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: 8px;
+}
+
+/* Area information */
+
+.area-details {
+  min-width: 0;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.area-details h4 {
+  margin: 0 0 4px;
+
+  color: var(--color-text);
+
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.active-year {
+  margin-bottom: 9px;
+
+  color: var(--color-text-secondary);
+  font-size: 10px;
+}
+
+.score-category {
+  padding: 3px 7px;
+
+  border: 1px solid;
+  border-radius: 999px;
+
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Factor scores */
+
+.factor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.factor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+
+  margin-bottom: 6px;
+
+  font-size: 10px;
+}
+
+.factor-heading span {
+  color: var(--color-text-secondary);
+}
+
+.factor-heading strong {
+  color: var(--color-text);
+
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.factor-track {
+  width: 100%;
+  height: 4px;
+
+  overflow: hidden;
+
+  border-radius: 999px;
+
+  background: #162b3b;
+}
+
+.factor-fill {
+  height: 100%;
+
+  border-radius: inherit;
+
+  transition:
+    width 0.25s ease,
+    background 0.25s ease;
+}
+
+@media (max-width: 380px) {
+  .score-overview {
+    align-items: flex-start;
+  }
+
+  .score-ring {
+    width: 72px;
+    height: 72px;
+  }
+
+  .score-ring-inner strong {
+    font-size: 22px;
+  }
 }
 </style>

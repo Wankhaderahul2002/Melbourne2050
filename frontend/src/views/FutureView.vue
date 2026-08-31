@@ -9,7 +9,7 @@ import ProjectionYear from '@/components/future/ProjectionYear.vue'
 import ProjectionSummary from '@/components/future/ProjectionSummary.vue'
 import BasePanel from '@/components/BasePanel.vue'
 
-import { getLiveabilityConfig, calculateLiveability } from '@/services/liveability'
+import { getLiveabilityConfig, calculateLiveability, getLiveabilityAreas } from '@/services/liveability'
 
 const selectedYear = ref(2027)
 
@@ -22,12 +22,13 @@ const score = ref(0)
 
 const areaResults = ref([])
 const supportedYears = ref([])
+const areaGeoJson = ref(null)
 
 const configLoaded = ref(false)
 
 function handleAreaSelected(area) {
   selectedArea.value = area
-  score.value = area.score
+  score.value = area?.score ?? 0
 }
 
 async function loadLiveabilityConfig() {
@@ -76,6 +77,15 @@ async function loadLiveabilityResults() {
   }
 }
 
+async function loadLiveabilityAreas() {
+  try {
+    const response = await getLiveabilityAreas()
+    areaGeoJson.value = response.data
+  } catch (error) {
+    console.error('Failed to load liveability areas:', error)
+  }
+}
+
 watch(
   [selectedYear, population, housing, climate],
   () => {
@@ -85,7 +95,11 @@ watch(
   },
 )
 
-onMounted(loadLiveabilityConfig)
+onMounted(() => {
+  loadLiveabilityConfig()
+  loadLiveabilityAreas()
+})
+
 </script>
 
 <template>
@@ -97,7 +111,7 @@ onMounted(loadLiveabilityConfig)
         <BasePanel>
           <p>FUTURE SCENARIO</p>
 
-          <h1>To 2050</h1>
+          <h1>Melbourne Over The Years</h1>
 
           <span>
             Explore how Melbourne’s liveability conditions are projected to
@@ -114,7 +128,8 @@ onMounted(loadLiveabilityConfig)
       </div>
 
       <section class="future-map">
-        <LiveabilityMap :year="selectedYear" :selected-area="selectedArea" @area-selected="handleAreaSelected" />
+        <LiveabilityMap :year="selectedYear" :areas="areaGeoJson" :scores="areaResults" :selected-area="selectedArea"
+          @area-selected="handleAreaSelected" />
       </section>
 
       <div class="future-requirements">
@@ -123,7 +138,10 @@ onMounted(loadLiveabilityConfig)
         </BasePanel>
       </div>
       <div class="future-score">
-        <LiveabilityScore :score="score" :area-name="selectedArea?.name || ''" />
+        <LiveabilityScore :score="score" :area-name="selectedArea?.name || ''" :year="selectedYear"
+          :population-score="selectedArea?.properties?.populationScore ?? 0"
+          :housing-score="selectedArea?.properties?.housingScore ?? 0"
+          :climate-score="selectedArea?.properties?.climateScore ?? 0" />
       </div>
     </main>
   </div>

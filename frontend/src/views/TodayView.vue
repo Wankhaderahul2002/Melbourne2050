@@ -6,7 +6,7 @@ import RequirementsPanel from '@/components/liveability/RequirementsPanel.vue'
 import LiveabilityScore from '@/components/liveability/LiveabilityScore.vue'
 import LiveabilityMap from '@/components/liveability/LiveabilityMap.vue'
 import BasePanel from '@/components/BasePanel.vue'
-import { getLiveabilityConfig, calculateLiveability } from '@/services/liveability'
+import { getLiveabilityConfig, calculateLiveability, getLiveabilityAreas } from '@/services/liveability'
 
 const population = ref(3)
 const housing = ref(3)
@@ -17,10 +17,11 @@ const selectedArea = ref(null)
 const score = ref(0)
 const currentYear = ref(2026)
 const areaResults = ref([])
+const areaGeoJson = ref(null)
 
 function handleAreaSelected(area) {
   selectedArea.value = area
-  score.value = area.score
+  score.value = area?.score ?? 0
 }
 
 async function loadLiveabilityConfig() {
@@ -47,6 +48,15 @@ async function loadLiveabilityConfig() {
   }
 }
 
+async function loadLiveabilityAreas() {
+  try {
+    const response = await getLiveabilityAreas()
+    areaGeoJson.value = response.data
+  } catch (error) {
+    console.error('Failed to load liveability areas:', error)
+  }
+}
+
 async function loadLiveabilityResults() {
   try {
     const response = await calculateLiveability({
@@ -62,7 +72,11 @@ async function loadLiveabilityResults() {
   }
 }
 
-onMounted(loadLiveabilityConfig)
+onMounted(() => {
+  loadLiveabilityConfig()
+  loadLiveabilityAreas()
+})
+
 watch(
   [population, housing, climate],
   () => {
@@ -81,7 +95,7 @@ watch(
           <div class="snapshot-top">
             <div>
               <p>CURRENT SNAPSHOT</p>
-              <h1>Today · {{ currentYear }}</h1>
+              <h1>Melbourne Today</h1>
             </div>
 
             <span class="snapshot-year">{{ currentYear }}</span>
@@ -100,11 +114,15 @@ watch(
       </div>
 
       <section class="today-map">
-        <LiveabilityMap :year="currentYear" :selected-area="selectedArea" @area-selected="handleAreaSelected" />
+        <LiveabilityMap :year="currentYear" :areas="areaGeoJson" :scores="areaResults" :selected-area="selectedArea"
+          @area-selected="handleAreaSelected" />
       </section>
 
       <div class="today-score">
-        <LiveabilityScore :score="score" :area-name="selectedArea?.name || ''" />
+        <LiveabilityScore :score="score" :area-name="selectedArea?.name || ''" :year="currentYear"
+          :population-score="selectedArea?.properties?.populationScore ?? 0"
+          :housing-score="selectedArea?.properties?.housingScore ?? 0"
+          :climate-score="selectedArea?.properties?.climateScore ?? 0" />
       </div>
     </main>
   </div>
