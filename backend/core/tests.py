@@ -2,8 +2,136 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .liveability_constants import DEFAULT_WEIGHTS
 from .liveability_service import calculate_area_liveability, calculate_weighted_average
+
+
+VALID_WEIGHTS = {
+    "population": 3,
+    "housing": 3,
+    "climate": 3,
+}
+
+
+class HomeApiTests(APITestCase):
+    def test_home_endpoint_returns_success_response(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertIn("data", response.data)
+
+    def test_home_endpoint_returns_all_top_level_fields(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(
+            list(response.data["data"]),
+            [
+                "project_name",
+                "data_label",
+                "start_year",
+                "end_year",
+                "hero",
+                "dimensions",
+                "tutorial",
+                "discovery_cards",
+            ],
+        )
+
+    def test_home_endpoint_returns_dimensions_in_order(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(
+            response.data["data"]["dimensions"],
+            [
+                {
+                    "key": "population",
+                    "label": "Population & growth",
+                },
+                {
+                    "key": "housing",
+                    "label": "Housing",
+                },
+                {
+                    "key": "climate",
+                    "label": "Climate & environment",
+                },
+            ],
+        )
+
+    def test_home_endpoint_returns_tutorial_steps_in_order(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(
+            response.data["data"]["tutorial"]["steps"],
+            [
+                "Adjust requirements",
+                "Choose a year",
+                "Select an area",
+            ],
+        )
+
+    def test_home_endpoint_media_url_is_empty_string(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.data["data"]["tutorial"]["media_url"], "")
+
+    def test_home_endpoint_returns_discovery_cards_in_order(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(
+            response.data["data"]["discovery_cards"],
+            [
+                {
+                    "order": 1,
+                    "title": "Find areas that fit you",
+                    "description": (
+                        "Set your requirements to explore Melbourne areas "
+                        "that match your priorities."
+                    ),
+                },
+                {
+                    "order": 2,
+                    "title": "Understand each area",
+                    "description": (
+                        "Compare population, housing and climate conditions "
+                        "across Melbourne."
+                    ),
+                },
+                {
+                    "order": 3,
+                    "title": "Look ahead to 2050",
+                    "description": (
+                        "Explore how Melbourne’s liveability conditions are "
+                        "projected to change toward 2050."
+                    ),
+                },
+            ],
+        )
+
+    def test_home_endpoint_rejects_non_get_method(self):
+        response = self.client.post(reverse("home"), {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def test_repeated_home_get_requests_do_not_mutate_content(self):
+        first_response = self.client.get(reverse("home"))
+        first_response.data["data"]["dimensions"][0]["label"] = "Changed"
+        first_response.data["data"]["tutorial"]["steps"].append("Changed")
+
+        second_response = self.client.get(reverse("home"))
+
+        self.assertEqual(
+            second_response.data["data"]["dimensions"][0]["label"],
+            "Population & growth",
+        )
+        self.assertEqual(
+            second_response.data["data"]["tutorial"]["steps"],
+            [
+                "Adjust requirements",
+                "Choose a year",
+                "Select an area",
+            ],
+        )
 
 
 class LiveabilityApiTests(APITestCase):
@@ -15,7 +143,10 @@ class LiveabilityApiTests(APITestCase):
 
         data = response.data["data"]
         self.assertEqual(data["current_year"], 2026)
-        self.assertEqual(data["supported_years"], [2026, 2030, 2035, 2040, 2045, 2050])
+        self.assertEqual(
+            data["supported_years"],
+            [2026, 2027, 2032, 2037, 2042, 2047, 2052],
+        )
         self.assertTrue(data["is_mock"])
         self.assertEqual(
             [factor["key"] for factor in data["factors"]],
@@ -31,8 +162,8 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2035,
-                "weights": DEFAULT_WEIGHTS,
+                "year": 2037,
+                "weights": VALID_WEIGHTS,
             },
             format="json",
         )
@@ -41,8 +172,8 @@ class LiveabilityApiTests(APITestCase):
         self.assertTrue(response.data["success"])
 
         data = response.data["data"]
-        self.assertEqual(data["year"], 2035)
-        self.assertEqual(data["weights"], DEFAULT_WEIGHTS)
+        self.assertEqual(data["year"], 2037)
+        self.assertEqual(data["weights"], VALID_WEIGHTS)
         self.assertTrue(data["is_mock"])
         self.assertGreater(len(data["areas"]), 0)
 
@@ -52,7 +183,7 @@ class LiveabilityApiTests(APITestCase):
             "housing": 50,
             "climate": 50,
         })
-        self.assertEqual(area["weights"], DEFAULT_WEIGHTS)
+        self.assertEqual(area["weights"], VALID_WEIGHTS)
         self.assertEqual(area["liveability_score"], 50.0)
 
     def test_calculation_success_with_different_valid_weights(self):
@@ -65,7 +196,7 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2040,
+                "year": 2037,
                 "weights": weights,
             },
             format="json",
@@ -75,10 +206,25 @@ class LiveabilityApiTests(APITestCase):
         self.assertEqual(response.data["data"]["weights"], weights)
         self.assertEqual(response.data["data"]["areas"][0]["liveability_score"], 50.0)
 
+    def test_each_confirmed_year_is_accepted(self):
+        for year in [2026, 2027, 2032, 2037, 2042, 2047, 2052]:
+            with self.subTest(year=year):
+                response = self.client.post(
+                    reverse("liveability-calculate"),
+                    {
+                        "year": year,
+                        "weights": VALID_WEIGHTS,
+                    },
+                    format="json",
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(response.data["data"]["year"], year)
+
     def test_missing_year(self):
         response = self.client.post(
             reverse("liveability-calculate"),
-            {"weights": DEFAULT_WEIGHTS},
+            {"weights": VALID_WEIGHTS},
             format="json",
         )
 
@@ -89,8 +235,21 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2027,
-                "weights": DEFAULT_WEIGHTS,
+                "year": 2028,
+                "weights": VALID_WEIGHTS,
+            },
+            format="json",
+        )
+
+        self.assert_validation_error(response)
+        self.assertIn("year", response.data["error"]["details"])
+
+    def test_previously_supported_year_is_rejected(self):
+        response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "year": 2035,
+                "weights": VALID_WEIGHTS,
             },
             format="json",
         )
@@ -101,7 +260,7 @@ class LiveabilityApiTests(APITestCase):
     def test_missing_weights(self):
         response = self.client.post(
             reverse("liveability-calculate"),
-            {"year": 2035},
+            {"year": 2037},
             format="json",
         )
 
@@ -112,7 +271,7 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2035,
+                "year": 2037,
                 "weights": {
                     "population": 3,
                     "housing": 4,
@@ -128,7 +287,7 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2035,
+                "year": 2037,
                 "weights": {
                     "population": 3,
                     "housing": 4,
@@ -146,7 +305,7 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2035,
+                "year": 2037,
                 "weights": {
                     "population": 0,
                     "housing": 4,
@@ -163,7 +322,7 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2035,
+                "year": 2037,
                 "weights": {
                     "population": 3,
                     "housing": 6,
@@ -180,7 +339,7 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2035,
+                "year": 2037,
                 "weights": {
                     "population": 3,
                     "housing": "4",
@@ -197,7 +356,7 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2035,
+                "year": 2037,
                 "weights": {
                     "population": True,
                     "housing": 4,
@@ -213,7 +372,7 @@ class LiveabilityApiTests(APITestCase):
     def test_malformed_request_shape(self):
         response = self.client.post(
             reverse("liveability-calculate"),
-            [2035, DEFAULT_WEIGHTS],
+            [2037, VALID_WEIGHTS],
             format="json",
         )
 
@@ -255,7 +414,7 @@ class LiveabilityServiceTests(APITestCase):
 
         for weights in weight_combinations:
             with self.subTest(weights=weights):
-                areas = calculate_area_liveability(2050, weights)
+                areas = calculate_area_liveability(2052, weights)
 
                 for area in areas:
                     self.assertEqual(area["factor_scores"], {

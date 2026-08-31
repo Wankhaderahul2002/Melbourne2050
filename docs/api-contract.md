@@ -4,12 +4,88 @@ This document describes the first mock version of the liveability API. The
 frontend can use this contract while Rui's real DS/AI scoring implementation is
 pending.
 
+## Homepage API
+
+Purpose: provide read-only homepage content for the frontend.
+
+HTTP method: `GET`
+
+Endpoint: `/api/v1/home/`
+
+Request body: none.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "data": {
+    "project_name": "Melbourne Liveability",
+    "data_label": "OPEN DATA",
+    "start_year": 2026,
+    "end_year": 2050,
+    "hero": {
+      "title": "Find the Melbourne area that fits your life.",
+      "description": "This platform helps people explore suitable places to live across Greater Melbourne using population, housing and climate information."
+    },
+    "dimensions": [
+      {
+        "key": "population",
+        "label": "Population & growth"
+      },
+      {
+        "key": "housing",
+        "label": "Housing"
+      },
+      {
+        "key": "climate",
+        "label": "Climate & environment"
+      }
+    ],
+    "tutorial": {
+      "title": "Three steps to your result",
+      "media_url": "",
+      "steps": [
+        "Adjust requirements",
+        "Choose a year",
+        "Select an area"
+      ]
+    },
+    "discovery_cards": [
+      {
+        "order": 1,
+        "title": "Find areas that fit you",
+        "description": "Set your requirements to explore Melbourne areas that match your priorities."
+      },
+      {
+        "order": 2,
+        "title": "Understand each area",
+        "description": "Compare population, housing and climate conditions across Melbourne."
+      },
+      {
+        "order": 3,
+        "title": "Look ahead to 2050",
+        "description": "Explore how Melbourne’s liveability conditions are projected to change toward 2050."
+      }
+    ]
+  }
+}
+```
+
+`tutorial.media_url` is currently an empty placeholder. It will later contain the
+hosted loop-video URL.
+
+## Confirmed Years
+
+- Current year is `2026`.
+- Projection years are `2027`, `2032`, `2037`, `2042`, `2047`, and `2052`.
+- Supported years are `[2026, 2027, 2032, 2037, 2042, 2047, 2052]`.
+
 ## Temporary assumptions
 
 - The supported factors are `population`, `housing`, and `climate`.
 - Each weight must be an integer from `1` to `5`.
 - The default weight for each factor is `3`.
-- Supported years are temporarily `[2026, 2030, 2035, 2040, 2045, 2050]`.
 - All current area factor scores are mock values of `50`.
 - The calculation is a normalised weighted average.
 - Because all factor scores are currently `50`, changing valid weights does not
@@ -33,7 +109,7 @@ Success response: `200 OK`
   "success": true,
   "data": {
     "current_year": 2026,
-    "supported_years": [2026, 2030, 2035, 2040, 2045, 2050],
+    "supported_years": [2026, 2027, 2032, 2037, 2042, 2047, 2052],
     "factors": [
       {
         "key": "population",
@@ -83,7 +159,7 @@ Request requirements:
 
 - The request body must be a JSON object.
 - `year` is required and must be an integer.
-- `year` must be one of `[2026, 2030, 2035, 2040, 2045, 2050]`.
+- `year` must be one of `[2026, 2027, 2032, 2037, 2042, 2047, 2052]`.
 - `weights` is required and must be an object.
 - `weights.population`, `weights.housing`, and `weights.climate` are required.
 - Weight values must be integers from `1` to `5`.
@@ -94,7 +170,7 @@ Sample request:
 
 ```json
 {
-  "year": 2035,
+  "year": 2037,
   "weights": {
     "population": 3,
     "housing": 4,
@@ -109,7 +185,7 @@ Success response: `200 OK`
 {
   "success": true,
   "data": {
-    "year": 2035,
+    "year": 2037,
     "weights": {
       "population": 3,
       "housing": 4,
@@ -121,7 +197,7 @@ Success response: `200 OK`
         "area_id": 1,
         "asgs_code": "MOCK001",
         "name": "Northcote",
-        "year": 2035,
+        "year": 2037,
         "factor_scores": {
           "population": 50,
           "housing": 50,

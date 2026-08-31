@@ -1,7 +1,7 @@
 CURRENT_YEAR = 2026
 
-# Temporary assumption until Rui provides the real supported projection years.
-SUPPORTED_YEARS = [2026, 2030, 2035, 2040, 2045, 2050]
+PROJECTION_YEARS = [2027, 2032, 2037, 2042, 2047, 2052]
+SUPPORTED_YEARS = [CURRENT_YEAR, *PROJECTION_YEARS]
 
 WEIGHT_MIN = 1
 WEIGHT_MAX = 5

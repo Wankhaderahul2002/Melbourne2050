@@ -3,6 +3,7 @@ import logging
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from .homepage_content import get_home_page_content
 from .liveability_constants import (
     CURRENT_YEAR,
     DEFAULT_WEIGHTS,
@@ -35,6 +36,14 @@ def team_members(request):
     return Response({
         "success": True,
         "data": serializer.data,
+    })
+
+
+@api_view(["GET"])
+def home(request):
+    return Response({
+        "success": True,
+        "data": get_home_page_content(),
     })
 
 

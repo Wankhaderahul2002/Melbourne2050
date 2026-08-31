@@ -37,7 +37,7 @@ class LiveabilityCalculationSerializer(serializers.Serializer):
     def validate_year(self, value):
         if value not in SUPPORTED_YEARS:
             raise serializers.ValidationError(
-                "Year must be one of the temporarily supported years."
+                "Year must be one of the supported years."
             )
 
         return value
