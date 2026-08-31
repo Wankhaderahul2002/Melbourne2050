@@ -1,8 +1,10 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '')
+const API_VERSION = import.meta.env.VITE_API_VERSION || 'v1'
+const API_ROOT = `${API_BASE_URL}/${API_VERSION}`
 
 async function request(endpoint, options = {}) {
   try {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const response = await fetch(`${API_ROOT}${endpoint}`, {
       headers: {
         'Content-Type': 'application/json',
         ...options.headers,
