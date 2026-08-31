@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     health_check,
     home,
+    liveability_areas,
     liveability_calculate,
     liveability_config,
     team_members,
@@ -17,6 +18,11 @@ urlpatterns = [
         "v1/liveability/config/",
         liveability_config,
         name="liveability-config",
+    ),
+    path(
+        "v1/liveability/areas/",
+        liveability_areas,
+        name="liveability-areas",
     ),
     path(
         "v1/liveability/calculate/",

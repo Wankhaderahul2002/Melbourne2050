@@ -81,6 +81,74 @@ hosted loop-video URL.
 - Projection years are `2027`, `2032`, `2037`, `2042`, `2047`, and `2052`.
 - Supported years are `[2026, 2027, 2032, 2037, 2042, 2047, 2052]`.
 
+## Areas GeoJSON
+
+Purpose: provide mock area boundary data required by the frontend Mapbox map.
+
+HTTP method: `GET`
+
+Endpoint: `/api/v1/liveability/areas/`
+
+Request body: none.
+
+The current response contains mock GeoJSON data. Coordinates use GeoJSON order:
+`[longitude, latitude]`.
+
+Success response: `200 OK`
+
+```json
+{
+  "success": true,
+  "data": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "id": 1,
+        "properties": {
+          "area_id": 1,
+          "asgs_code": "206041122",
+          "name": "Northcote"
+        },
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [144.98, -37.77],
+              [144.99, -37.77],
+              [144.99, -37.78],
+              [144.98, -37.78],
+              [144.98, -37.77]
+            ]
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "id": 2,
+        "properties": {
+          "area_id": 2,
+          "asgs_code": "206041123",
+          "name": "Brunswick"
+        },
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [144.95, -37.76],
+              [144.96, -37.76],
+              [144.96, -37.77],
+              [144.95, -37.77],
+              [144.95, -37.76]
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
 ## Temporary assumptions
 
 - The supported factors are `population`, `housing`, and `climate`.
@@ -91,7 +159,8 @@ hosted loop-video URL.
 - Because all factor scores are currently `50`, changing valid weights does not
   change the mock `liveability_score`; it remains `50.0`.
 - No Redis, PostgreSQL models, migrations, external open-data calls, user
-  profiles, authentication, or GeoJSON are included in this mock version.
+  profiles, authentication, or media-storage implementation are included in this
+  mock version.
 
 ## Config
 
@@ -238,3 +307,5 @@ Validation-error response: `400 Bad Request`
 - Replace the mock area data with Rui's DS/AI area scores.
 - Replace the dummy normalised weighted-average calculation with Rui's real
   DS/AI calculation function.
+- Replace the mock area boundaries and metadata with records aligned to the
+  final DS/database area data.
