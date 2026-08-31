@@ -1,17 +1,25 @@
 <script setup>
-defineProps({
+const props = defineProps({
   modelValue: {
     type: Number,
     required: true,
+  },
+
+  years: {
+    type: Array,
+    default: () => [2027, 2032, 2037, 2042, 2047, 2052],
   },
 })
 
 const emit = defineEmits(['update:modelValue'])
 
-const years = [2027, 2032, 2037, 2042, 2047, 2052]
-
 function updateYear(event) {
-  emit('update:modelValue', Number(event.target.value))
+  const index = Number(event.target.value)
+  const year = props.years[index]
+
+  if (year !== undefined) {
+    emit('update:modelValue', year)
+  }
 }
 </script>
 
@@ -23,11 +31,13 @@ function updateYear(event) {
         <h2>{{ modelValue }}</h2>
       </div>
 
-      <span>2026–2050</span>
+      <span v-if="years.length">
+        {{ years[0] }}–{{ years[years.length - 1] }}
+      </span>
     </div>
 
-    <input class="year-slider" type="range" min="0" :max="years.length - 1" step="1" :value="years.indexOf(modelValue)"
-      aria-label="Projection year" @input="updateYear({ target: { value: years[$event.target.value] } })" />
+    <input class="year-slider" type="range" min="0" :max="Math.max(years.length - 1, 0)" step="1"
+      :value="Math.max(years.indexOf(modelValue), 0)" aria-label="Projection year" @input="updateYear" />
 
     <div class="year-scale" aria-hidden="true">
       <span v-for="year in years" :key="year" :class="{ active: year === modelValue }">

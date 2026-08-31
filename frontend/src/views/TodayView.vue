@@ -1,11 +1,12 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 
 import AppNavbar from '@/components/AppNavbar.vue'
 import RequirementsPanel from '@/components/liveability/RequirementsPanel.vue'
 import LiveabilityScore from '@/components/liveability/LiveabilityScore.vue'
 import LiveabilityMap from '@/components/liveability/LiveabilityMap.vue'
 import BasePanel from '@/components/BasePanel.vue'
+import { getLiveabilityConfig, calculateLiveability } from '@/services/liveability'
 
 const population = ref(3)
 const housing = ref(3)
@@ -14,11 +15,60 @@ const climate = ref(3)
 const selectedArea = ref(null)
 
 const score = ref(0)
+const currentYear = ref(2026)
+const areaResults = ref([])
 
 function handleAreaSelected(area) {
   selectedArea.value = area
   score.value = area.score
 }
+
+async function loadLiveabilityConfig() {
+  try {
+    const response = await getLiveabilityConfig()
+    const config = response.data
+
+    currentYear.value = config.current_year
+
+    const factorDefaults = Object.fromEntries(
+      config.factors.map((factor) => [
+        factor.key,
+        factor.weight.default,
+      ]),
+    )
+
+    population.value = factorDefaults.population
+    housing.value = factorDefaults.housing
+    climate.value = factorDefaults.climate
+
+    await loadLiveabilityResults()
+  } catch (error) {
+    console.error('Failed to load liveability config:', error)
+  }
+}
+
+async function loadLiveabilityResults() {
+  try {
+    const response = await calculateLiveability({
+      year: currentYear.value,
+      population: population.value,
+      housing: housing.value,
+      climate: climate.value,
+    })
+
+    areaResults.value = response.data.areas
+  } catch (error) {
+    console.error('Failed to calculate liveability:', error)
+  }
+}
+
+onMounted(loadLiveabilityConfig)
+watch(
+  [population, housing, climate],
+  () => {
+    loadLiveabilityResults()
+  },
+)
 </script>
 
 <template>
@@ -31,10 +81,10 @@ function handleAreaSelected(area) {
           <div class="snapshot-top">
             <div>
               <p>CURRENT SNAPSHOT</p>
-              <h1>Today · 2026</h1>
+              <h1>Today · {{ currentYear }}</h1>
             </div>
 
-            <span class="snapshot-year">2026</span>
+            <span class="snapshot-year">{{ currentYear }}</span>
           </div>
 
           <span class="snapshot-description">
@@ -50,7 +100,7 @@ function handleAreaSelected(area) {
       </div>
 
       <section class="today-map">
-        <LiveabilityMap :year="2026" :selected-area="selectedArea" @area-selected="handleAreaSelected" />
+        <LiveabilityMap :year="currentYear" :selected-area="selectedArea" @area-selected="handleAreaSelected" />
       </section>
 
       <div class="today-score">

@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 
 import AppNavbar from '@/components/AppNavbar.vue'
 import RequirementsPanel from '@/components/liveability/RequirementsPanel.vue'
@@ -8,6 +8,8 @@ import LiveabilityMap from '@/components/liveability/LiveabilityMap.vue'
 import ProjectionYear from '@/components/future/ProjectionYear.vue'
 import ProjectionSummary from '@/components/future/ProjectionSummary.vue'
 import BasePanel from '@/components/BasePanel.vue'
+
+import { getLiveabilityConfig, calculateLiveability } from '@/services/liveability'
 
 const selectedYear = ref(2027)
 
@@ -18,10 +20,72 @@ const climate = ref(3)
 const selectedArea = ref(null)
 const score = ref(0)
 
+const areaResults = ref([])
+const supportedYears = ref([])
+
+const configLoaded = ref(false)
+
 function handleAreaSelected(area) {
   selectedArea.value = area
   score.value = area.score
 }
+
+async function loadLiveabilityConfig() {
+  try {
+    const response = await getLiveabilityConfig()
+    const config = response.data
+
+    supportedYears.value = config.supported_years.filter(
+      (year) => year > config.current_year,
+    )
+
+    if (supportedYears.value.length > 0) {
+      selectedYear.value = supportedYears.value[0]
+    }
+    const factorDefaults = Object.fromEntries(
+      config.factors.map((factor) => [
+        factor.key,
+        factor.weight.default,
+      ]),
+    )
+
+    population.value = factorDefaults.population
+    housing.value = factorDefaults.housing
+    climate.value = factorDefaults.climate
+
+    configLoaded.value = true
+
+    await loadLiveabilityResults()
+  } catch (error) {
+    console.error('Failed to load liveability config:', error)
+  }
+}
+
+async function loadLiveabilityResults() {
+  try {
+    const response = await calculateLiveability({
+      year: selectedYear.value,
+      population: population.value,
+      housing: housing.value,
+      climate: climate.value,
+    })
+
+    areaResults.value = response.data.areas
+  } catch (error) {
+    console.error('Failed to calculate liveability:', error)
+  }
+}
+
+watch(
+  [selectedYear, population, housing, climate],
+  () => {
+    if (configLoaded.value) {
+      loadLiveabilityResults()
+    }
+  },
+)
+
+onMounted(loadLiveabilityConfig)
 </script>
 
 <template>
@@ -44,8 +108,7 @@ function handleAreaSelected(area) {
 
       <div class="future-projection">
         <BasePanel>
-          <ProjectionYear v-model="selectedYear" />
-
+          <ProjectionYear v-model="selectedYear" :years="supportedYears" />
           <ProjectionSummary population="—" housing="—" climate="—" />
         </BasePanel>
       </div>

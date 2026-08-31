@@ -47,7 +47,15 @@ export function get(endpoint) {
   return request(endpoint)
 }
 
+export function post(endpoint, body) {
+  return request(endpoint, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
 export default {
   get,
+  post,
   request,
 }
