@@ -14,6 +14,7 @@ from .liveability_constants import (
     WEIGHT_MIN,
 )
 from .liveability_service import calculate_area_liveability
+from .mock_area_geojson import get_mock_area_feature_collection
 from .models import TeamMember
 from .serializers import LiveabilityCalculationSerializer, TeamMemberSerializer
 
@@ -72,6 +73,14 @@ def liveability_config(request):
             "is_mock": True,
             "mock_notice": MOCK_NOTICE,
         },
+    })
+
+
+@api_view(["GET"])
+def liveability_areas(request):
+    return Response({
+        "success": True,
+        "data": get_mock_area_feature_collection(),
     })
 
 
