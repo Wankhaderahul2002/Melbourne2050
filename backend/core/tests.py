@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from .liveability_service import calculate_area_liveability, calculate_weighted_average
+from .mock_liveability_data import MOCK_AREAS
 
 
 VALID_WEIGHTS = {
@@ -136,6 +137,83 @@ class HomeApiTests(APITestCase):
 
 
 class LiveabilityApiTests(APITestCase):
+    def test_areas_endpoint_returns_feature_collection(self):
+        response = self.client.get(reverse("liveability-areas"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(response.data["data"]["type"], "FeatureCollection")
+
+    def test_areas_endpoint_returns_expected_features(self):
+        response = self.client.get(reverse("liveability-areas"))
+        features = response.data["data"]["features"]
+
+        self.assertEqual(len(features), len(MOCK_AREAS))
+
+        for feature, area in zip(features, MOCK_AREAS):
+            with self.subTest(area_id=area["area_id"]):
+                self.assertEqual(feature["id"], area["area_id"])
+                self.assertEqual(feature["properties"]["area_id"], area["area_id"])
+                self.assertEqual(feature["properties"]["asgs_code"], area["asgs_code"])
+                self.assertEqual(feature["properties"]["name"], area["name"])
+
+    def test_areas_endpoint_returns_polygon_geometries(self):
+        response = self.client.get(reverse("liveability-areas"))
+        features = response.data["data"]["features"]
+
+        for feature in features:
+            with self.subTest(feature_id=feature["id"]):
+                self.assertEqual(feature["geometry"]["type"], "Polygon")
+
+    def test_areas_endpoint_preserves_coordinate_order_and_polygon_closure(self):
+        response = self.client.get(reverse("liveability-areas"))
+        features = response.data["data"]["features"]
+
+        expected_rings = [
+            [
+                [144.9775, -37.7605],
+                [145.0127, -37.7605],
+                [145.0127, -37.7927],
+                [144.9775, -37.7927],
+                [144.9775, -37.7605],
+            ],
+            [
+                [144.8755, -37.7847],
+                [144.9217, -37.7847],
+                [144.9217, -37.8178],
+                [144.8755, -37.8178],
+                [144.8755, -37.7847],
+            ],
+            [
+                [145.1830, -37.9667],
+                [145.2380, -37.9667],
+                [145.2380, -38.0140],
+                [145.1830, -38.0140],
+                [145.1830, -37.9667],
+            ],
+            [
+                [144.6233, -37.8728],
+                [144.7045, -37.8728],
+                [144.7045, -37.9275],
+                [144.6233, -37.9275],
+                [144.6233, -37.8728],
+            ],
+        ]
+
+        for feature, expected_ring in zip(features, expected_rings):
+            with self.subTest(feature_id=feature["id"]):
+                ring = feature["geometry"]["coordinates"][0]
+                self.assertEqual(ring, expected_ring)
+                self.assertEqual(ring[0], ring[-1])
+                longitude, latitude = ring[0]
+                self.assertGreater(longitude, 140)
+                self.assertLess(latitude, 0)
+
+    def test_areas_endpoint_rejects_non_get_method(self):
+        response = self.client.post(reverse("liveability-areas"), {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
     def test_config_endpoint_success(self):
         response = self.client.get(reverse("liveability-config"))
 
