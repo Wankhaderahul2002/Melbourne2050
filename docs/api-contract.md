@@ -1,8 +1,8 @@
 # Liveability API Contract
 
-This document describes the first mock version of the liveability API. The
-frontend can use this contract while Rui's real DS/AI scoring implementation is
-pending.
+This document describes the current mock version of the liveability API. The
+frontend can use this contract while Rui's real DS/AI scoring implementation and
+the database-backed area repository are pending.
 
 ## Homepage API
 
@@ -83,7 +83,8 @@ hosted loop-video URL.
 
 ## Areas GeoJSON
 
-Purpose: provide mock area boundary data required by the frontend Mapbox map.
+Purpose: provide temporary CSV-backed SA2 boundary data required by the frontend
+Mapbox map.
 
 HTTP method: `GET`
 
@@ -91,8 +92,20 @@ Endpoint: `/api/v1/liveability/areas/`
 
 Request body: none.
 
-The current response contains mock GeoJSON data. Coordinates use GeoJSON order:
-`[longitude, latitude]`.
+The current response contains a GeoJSON `FeatureCollection` built from
+`backend/core/data/suburb.csv`. The CSV is a temporary source and will later be
+replaced by the database/DS implementation.
+
+`sa2_code` is the canonical geographic join key. Use it to match GeoJSON
+features from this endpoint with area results from `POST
+/api/v1/liveability/calculate/`. `area_id` is a deterministic temporary integer
+generated from CSV row order for backward compatibility only. `asgs_code` is
+also retained for backward compatibility and currently contains the same value as
+`sa2_code`.
+
+Coordinates use GeoJSON order: `[longitude, latitude]`. The example geometry
+coordinates below are abbreviated for readability; actual responses include the
+full parsed CSV geometry. Geometries may be either `Polygon` or `MultiPolygon`.
 
 Success response: `200 OK`
 
@@ -104,42 +117,28 @@ Success response: `200 OK`
     "features": [
       {
         "type": "Feature",
-        "id": 1,
+        "id": "206011106",
         "properties": {
           "area_id": 1,
-          "asgs_code": "206041122",
-          "name": "Northcote"
+          "asgs_code": "206011106",
+          "sa2_code": "206011106",
+          "name": "Brunswick East",
+          "short_name": "Brunswick East",
+          "region": "Inner",
+          "centroid_lat": -37.768903,
+          "centroid_lon": 144.977668,
+          "area_sqkm": 2.1682,
+          "km_from_cbd": 5.1
         },
         "geometry": {
           "type": "Polygon",
           "coordinates": [
             [
-              [144.98, -37.77],
-              [144.99, -37.77],
-              [144.99, -37.78],
-              [144.98, -37.78],
-              [144.98, -37.77]
-            ]
-          ]
-        }
-      },
-      {
-        "type": "Feature",
-        "id": 2,
-        "properties": {
-          "area_id": 2,
-          "asgs_code": "206041123",
-          "name": "Brunswick"
-        },
-        "geometry": {
-          "type": "Polygon",
-          "coordinates": [
-            [
-              [144.95, -37.76],
-              [144.96, -37.76],
-              [144.96, -37.77],
-              [144.95, -37.77],
-              [144.95, -37.76]
+              [144.973, -37.758],
+              [144.982, -37.758],
+              [144.982, -37.776],
+              [144.973, -37.776],
+              [144.973, -37.758]
             ]
           ]
         }
@@ -154,6 +153,10 @@ Success response: `200 OK`
 - The supported factors are `population`, `housing`, and `climate`.
 - Each weight must be an integer from `1` to `5`.
 - The default weight for each factor is `3`.
+- Area boundaries and metadata currently come from `backend/core/data/suburb.csv`.
+- `sa2_code` is the canonical geographic join key between map features and
+  calculation results.
+- `asgs_code` is a backward-compatible alias for `sa2_code`.
 - All current area factor scores are mock values of `50`.
 - The calculation is a normalised weighted average.
 - Because all factor scores are currently `50`, changing valid weights does not
@@ -219,7 +222,7 @@ Success response: `200 OK`
 
 ## Calculate
 
-Purpose: return mock liveability results for several Melbourne areas using the
+Purpose: return mock liveability results for all CSV-backed SA2 areas using the
 requested year and weights.
 
 Method and URL: `POST /api/v1/liveability/calculate/`
@@ -264,8 +267,9 @@ Success response: `200 OK`
     "areas": [
       {
         "area_id": 1,
-        "asgs_code": "MOCK001",
-        "name": "Northcote",
+        "asgs_code": "206011106",
+        "sa2_code": "206011106",
+        "name": "Brunswick East",
         "year": 2037,
         "factor_scores": {
           "population": 50,
@@ -307,5 +311,5 @@ Validation-error response: `400 Bad Request`
 - Replace the mock area data with Rui's DS/AI area scores.
 - Replace the dummy normalised weighted-average calculation with Rui's real
   DS/AI calculation function.
-- Replace the mock area boundaries and metadata with records aligned to the
-  final DS/database area data.
+- Replace the temporary CSV-backed area repository with the final MySQL/database
+  area data source.

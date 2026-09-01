@@ -2,8 +2,8 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from .area_data import get_area_records
 from .liveability_service import calculate_area_liveability, calculate_weighted_average
-from .mock_liveability_data import MOCK_AREAS
 
 
 VALID_WEIGHTS = {
@@ -144,75 +144,110 @@ class LiveabilityApiTests(APITestCase):
         self.assertTrue(response.data["success"])
         self.assertEqual(response.data["data"]["type"], "FeatureCollection")
 
-    def test_areas_endpoint_returns_expected_features(self):
+    def test_areas_endpoint_returns_all_csv_features(self):
         response = self.client.get(reverse("liveability-areas"))
         features = response.data["data"]["features"]
 
-        self.assertEqual(len(features), len(MOCK_AREAS))
+        self.assertEqual(len(features), 361)
+        self.assertEqual(len(features), len(get_area_records()))
 
-        for feature, area in zip(features, MOCK_AREAS):
-            with self.subTest(area_id=area["area_id"]):
-                self.assertEqual(feature["id"], area["area_id"])
-                self.assertEqual(feature["properties"]["area_id"], area["area_id"])
-                self.assertEqual(feature["properties"]["asgs_code"], area["asgs_code"])
-                self.assertEqual(feature["properties"]["name"], area["name"])
+    def test_areas_endpoint_first_feature_matches_csv_contract(self):
+        response = self.client.get(reverse("liveability-areas"))
+        feature = response.data["data"]["features"][0]
+        properties = feature["properties"]
 
-    def test_areas_endpoint_returns_polygon_geometries(self):
+        self.assertEqual(feature["id"], "206011106")
+        self.assertEqual(properties["sa2_code"], "206011106")
+        self.assertEqual(properties["asgs_code"], "206011106")
+        self.assertEqual(properties["name"], "Brunswick East")
+
+    def test_areas_endpoint_flinders_feature_matches_csv_contract(self):
+        response = self.client.get(reverse("liveability-areas"))
+        features = response.data["data"]["features"]
+        feature = next(
+            feature
+            for feature in features
+            if feature["properties"]["sa2_code"] == "214021378"
+        )
+
+        self.assertEqual(feature["properties"]["name"], "Flinders")
+        self.assertEqual(feature["geometry"]["type"], "MultiPolygon")
+
+    def test_areas_endpoint_returns_unique_sa2_codes(self):
+        response = self.client.get(reverse("liveability-areas"))
+        features = response.data["data"]["features"]
+        sa2_codes = [
+            feature["properties"]["sa2_code"]
+            for feature in features
+        ]
+
+        self.assertEqual(len(sa2_codes), 361)
+        self.assertEqual(len(set(sa2_codes)), 361)
+        self.assertTrue(all(sa2_codes))
+
+    def test_areas_endpoint_keeps_asgs_code_as_sa2_alias(self):
         response = self.client.get(reverse("liveability-areas"))
         features = response.data["data"]["features"]
 
         for feature in features:
             with self.subTest(feature_id=feature["id"]):
-                self.assertEqual(feature["geometry"]["type"], "Polygon")
+                properties = feature["properties"]
+                self.assertEqual(properties["asgs_code"], properties["sa2_code"])
 
-    def test_areas_endpoint_preserves_coordinate_order_and_polygon_closure(self):
+    def test_areas_endpoint_preserves_csv_metadata(self):
         response = self.client.get(reverse("liveability-areas"))
         features = response.data["data"]["features"]
+        records = get_area_records()
 
-        expected_rings = [
-            [
-                [144.9775, -37.7605],
-                [145.0127, -37.7605],
-                [145.0127, -37.7927],
-                [144.9775, -37.7927],
-                [144.9775, -37.7605],
-            ],
-            [
-                [144.8755, -37.7847],
-                [144.9217, -37.7847],
-                [144.9217, -37.8178],
-                [144.8755, -37.8178],
-                [144.8755, -37.7847],
-            ],
-            [
-                [145.1830, -37.9667],
-                [145.2380, -37.9667],
-                [145.2380, -38.0140],
-                [145.1830, -38.0140],
-                [145.1830, -37.9667],
-            ],
-            [
-                [144.6233, -37.8728],
-                [144.7045, -37.8728],
-                [144.7045, -37.9275],
-                [144.6233, -37.9275],
-                [144.6233, -37.8728],
-            ],
-        ]
+        for feature, record in zip(features, records):
+            with self.subTest(sa2_code=record["sa2_code"]):
+                properties = feature["properties"]
+                self.assertEqual(feature["id"], record["sa2_code"])
+                self.assertEqual(properties["area_id"], record["area_id"])
+                self.assertEqual(properties["asgs_code"], record["sa2_code"])
+                self.assertEqual(properties["sa2_code"], record["sa2_code"])
+                self.assertEqual(properties["name"], record["name"])
+                self.assertEqual(properties["short_name"], record["short_name"])
+                self.assertEqual(properties["region"], record["region"])
 
-        for feature, expected_ring in zip(features, expected_rings):
-            with self.subTest(feature_id=feature["id"]):
-                ring = feature["geometry"]["coordinates"][0]
-                self.assertEqual(ring, expected_ring)
-                self.assertEqual(ring[0], ring[-1])
-                longitude, latitude = ring[0]
-                self.assertGreater(longitude, 140)
-                self.assertLess(latitude, 0)
+    def test_areas_endpoint_returns_numeric_csv_values_as_numbers(self):
+        response = self.client.get(reverse("liveability-areas"))
+        properties = response.data["data"]["features"][0]["properties"]
+
+        for field_name in [
+            "centroid_lat",
+            "centroid_lon",
+            "area_sqkm",
+            "km_from_cbd",
+        ]:
+            with self.subTest(field_name=field_name):
+                self.assertIsInstance(properties[field_name], float)
+
+    def test_areas_endpoint_preserves_supplied_geojson_geometry(self):
+        response = self.client.get(reverse("liveability-areas"))
+        first_feature = response.data["data"]["features"][0]
+        first_record = get_area_records()[0]
+
+        self.assertEqual(first_feature["geometry"], first_record["geometry"])
+
+    def test_areas_endpoint_accepts_polygon_and_multipolygon_geometries(self):
+        response = self.client.get(reverse("liveability-areas"))
+        geometry_types = {
+            feature["geometry"]["type"]
+            for feature in response.data["data"]["features"]
+        }
+
+        self.assertEqual(geometry_types, {"Polygon", "MultiPolygon"})
 
     def test_areas_endpoint_rejects_non_get_method(self):
         response = self.client.post(reverse("liveability-areas"), {}, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"]["status"],
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
 
     def test_config_endpoint_success(self):
         response = self.client.get(reverse("liveability-config"))
@@ -254,9 +289,10 @@ class LiveabilityApiTests(APITestCase):
         self.assertEqual(data["year"], 2037)
         self.assertEqual(data["weights"], VALID_WEIGHTS)
         self.assertTrue(data["is_mock"])
-        self.assertGreater(len(data["areas"]), 0)
+        self.assertEqual(len(data["areas"]), 361)
 
         area = data["areas"][0]
+        self.assertEqual(area["asgs_code"], area["sa2_code"])
         self.assertEqual(area["factor_scores"], {
             "population": 50,
             "housing": 50,
@@ -284,6 +320,43 @@ class LiveabilityApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["data"]["weights"], weights)
         self.assertEqual(response.data["data"]["areas"][0]["liveability_score"], 50.0)
+
+    def test_calculation_returns_sa2_code(self):
+        response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "year": 2037,
+                "weights": VALID_WEIGHTS,
+            },
+            format="json",
+        )
+
+        area = response.data["data"]["areas"][0]
+        self.assertIn("sa2_code", area)
+        self.assertEqual(area["sa2_code"], get_area_records()[0]["sa2_code"])
+        self.assertEqual(area["asgs_code"], area["sa2_code"])
+
+    def test_areas_and_calculation_return_same_sa2_codes(self):
+        areas_response = self.client.get(reverse("liveability-areas"))
+        calculation_response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "year": 2037,
+                "weights": VALID_WEIGHTS,
+            },
+            format="json",
+        )
+
+        area_sa2_codes = {
+            feature["properties"]["sa2_code"]
+            for feature in areas_response.data["data"]["features"]
+        }
+        calculation_sa2_codes = {
+            area["sa2_code"]
+            for area in calculation_response.data["data"]["areas"]
+        }
+
+        self.assertEqual(area_sa2_codes, calculation_sa2_codes)
 
     def test_each_confirmed_year_is_accepted(self):
         for year in [2026, 2027, 2032, 2037, 2042, 2047, 2052]:
