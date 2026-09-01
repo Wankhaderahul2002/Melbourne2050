@@ -1,12 +1,25 @@
 import api from './api'
 
-export async function getLiveabilityAreas({
+export async function getLiveabilityConfig() {
+  return api.get('/liveability/config/')
+}
+
+export async function getLiveabilityAreas() {
+  return api.get('/liveability/areas/')
+}
+
+export async function calculateLiveability({
   year,
   population,
   housing,
   climate,
 }) {
-  return api.get(
-    `/liveability/areas/?year=${year}&population=${population}&housing=${housing}&climate=${climate}`,
-  )
+  return api.post('/liveability/calculate/', {
+    year,
+    weights: {
+      population,
+      housing,
+      climate,
+    },
+  })
 }

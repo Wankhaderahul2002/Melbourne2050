@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 
 import AppNavbar from '@/components/AppNavbar.vue'
 import RequirementsPanel from '@/components/liveability/RequirementsPanel.vue'
@@ -8,6 +8,8 @@ import LiveabilityMap from '@/components/liveability/LiveabilityMap.vue'
 import ProjectionYear from '@/components/future/ProjectionYear.vue'
 import ProjectionSummary from '@/components/future/ProjectionSummary.vue'
 import BasePanel from '@/components/BasePanel.vue'
+
+import { getLiveabilityConfig, calculateLiveability, getLiveabilityAreas } from '@/services/liveability'
 
 const selectedYear = ref(2027)
 
@@ -18,10 +20,86 @@ const climate = ref(3)
 const selectedArea = ref(null)
 const score = ref(0)
 
+const areaResults = ref([])
+const supportedYears = ref([])
+const areaGeoJson = ref(null)
+
+const configLoaded = ref(false)
+
 function handleAreaSelected(area) {
   selectedArea.value = area
-  score.value = area.score
+  score.value = area?.score ?? 0
 }
+
+async function loadLiveabilityConfig() {
+  try {
+    const response = await getLiveabilityConfig()
+    const config = response.data
+
+    supportedYears.value = config.supported_years.filter(
+      (year) => year > config.current_year,
+    )
+
+    if (supportedYears.value.length > 0) {
+      selectedYear.value = supportedYears.value[0]
+    }
+    const factorDefaults = Object.fromEntries(
+      config.factors.map((factor) => [
+        factor.key,
+        factor.weight.default,
+      ]),
+    )
+
+    population.value = factorDefaults.population
+    housing.value = factorDefaults.housing
+    climate.value = factorDefaults.climate
+
+    configLoaded.value = true
+
+    await loadLiveabilityResults()
+  } catch (error) {
+    console.error('Failed to load liveability config:', error)
+  }
+}
+
+async function loadLiveabilityResults() {
+  try {
+    const response = await calculateLiveability({
+      year: selectedYear.value,
+      population: population.value,
+      housing: housing.value,
+      climate: climate.value,
+    })
+
+    areaResults.value = response.data.areas
+  } catch (error) {
+    console.error('Failed to calculate liveability:', error)
+  }
+}
+
+async function loadLiveabilityAreas() {
+  try {
+    const response = await getLiveabilityAreas()
+    areaGeoJson.value = response.data
+  } catch (error) {
+    console.error('Failed to load liveability areas:', error)
+  }
+}
+
+watch(
+  [selectedYear, population, housing, climate],
+  () => {
+    if (configLoaded.value) {
+      loadLiveabilityResults()
+    }
+  },
+)
+
+onMounted(() => {
+  loadLiveabilityConfig()
+  loadLiveabilityAreas()
+})
+
 </script>
 
 <template>
@@ -33,7 +111,7 @@ function handleAreaSelected(area) {
         <BasePanel>
           <p>FUTURE SCENARIO</p>
 
-          <h1>To 2050</h1>
+          <h1>Melbourne Over The Years</h1>
 
           <span>
             Explore how Melbourne’s liveability conditions are projected to
@@ -44,14 +122,14 @@ function handleAreaSelected(area) {
 
       <div class="future-projection">
         <BasePanel>
-          <ProjectionYear v-model="selectedYear" />
-
+          <ProjectionYear v-model="selectedYear" :years="supportedYears" />
           <ProjectionSummary population="—" housing="—" climate="—" />
         </BasePanel>
       </div>
 
       <section class="future-map">
-        <LiveabilityMap :year="selectedYear" :selected-area="selectedArea" @area-selected="handleAreaSelected" />
+        <LiveabilityMap :year="selectedYear" :areas="areaGeoJson" :scores="areaResults" :selected-area="selectedArea"
+          @area-selected="handleAreaSelected" />
       </section>
 
       <div class="future-requirements">
@@ -60,7 +138,10 @@ function handleAreaSelected(area) {
         </BasePanel>
       </div>
       <div class="future-score">
-        <LiveabilityScore :score="score" :area-name="selectedArea?.name || ''" />
+        <LiveabilityScore :score="score" :area-name="selectedArea?.name || ''" :year="selectedYear"
+          :population-score="selectedArea?.properties?.populationScore ?? 0"
+          :housing-score="selectedArea?.properties?.housingScore ?? 0"
+          :climate-score="selectedArea?.properties?.climateScore ?? 0" />
       </div>
     </main>
   </div>
