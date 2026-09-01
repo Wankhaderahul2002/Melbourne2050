@@ -1,4 +1,5 @@
-from .mock_liveability_data import MOCK_AREAS
+from .area_data import get_area_records
+from .liveability_constants import FACTOR_DEFINITIONS
 
 
 def calculate_weighted_average(factor_scores, weights):
@@ -18,18 +19,22 @@ def calculate_weighted_average(factor_scores, weights):
 
 def calculate_area_liveability(year, weights):
     # TODO: Replace this dummy calculation with Rui's DS/AI implementation.
+    factor_scores = {
+        factor: 50
+        for factor in FACTOR_DEFINITIONS
+    }
+    liveability_score = calculate_weighted_average(factor_scores, weights)
+
     return [
         {
-            "area_id": area["area_id"],
-            "asgs_code": area["asgs_code"],
-            "name": area["name"],
+            "area_id": area_record["area_id"],
+            "asgs_code": area_record["sa2_code"],
+            "sa2_code": area_record["sa2_code"],
+            "name": area_record["name"],
             "year": year,
-            "factor_scores": area["factor_scores"],
+            "factor_scores": factor_scores.copy(),
             "weights": weights,
-            "liveability_score": calculate_weighted_average(
-                area["factor_scores"],
-                weights,
-            ),
+            "liveability_score": liveability_score,
         }
-        for area in MOCK_AREAS
+        for area_record in get_area_records()
     ]
