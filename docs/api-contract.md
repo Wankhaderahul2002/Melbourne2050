@@ -158,9 +158,9 @@ Success response: `200 OK`
   calculation results.
 - `asgs_code` is a backward-compatible alias for `sa2_code`.
 - All current area factor scores are mock values of `50`.
-- The calculation is a normalised weighted average.
-- Because all factor scores are currently `50`, changing valid weights does not
-  change the mock `liveability_score`; it remains `50.0`.
+- Calculate returns one result set for every supported year in a single response.
+- Liveability score calculations are currently performed by the frontend. The
+  backend returns factor-score data only.
 - No Redis, PostgreSQL models, migrations, external open-data calls, user
   profiles, authentication, or media-storage implementation are included in this
   mock version.
@@ -222,27 +222,29 @@ Success response: `200 OK`
 
 ## Calculate
 
-Purpose: return mock liveability results for all CSV-backed SA2 areas using the
-requested year and weights.
+Purpose: return mock area factor-score data for all CSV-backed SA2 areas across
+all supported years.
 
 Method and URL: `POST /api/v1/liveability/calculate/`
 
 Request requirements:
 
 - The request body must be a JSON object.
-- `year` is required and must be an integer.
-- `year` must be one of `[2026, 2027, 2032, 2037, 2042, 2047, 2052]`.
 - `weights` is required and must be an object.
 - `weights.population`, `weights.housing`, and `weights.climate` are required.
 - Weight values must be integers from `1` to `5`.
 - Boolean values are rejected, even though Python treats booleans as integer-like.
 - Unexpected factor keys are rejected.
+- `weights` is retained for request compatibility and validation. It is not used
+  in the temporary backend mock factor-score response because liveability scores
+  are currently calculated by the frontend.
+- The response includes results for every supported year:
+  `[2026, 2027, 2032, 2037, 2042, 2047, 2052]`.
 
 Sample request:
 
 ```json
 {
-  "year": 2037,
   "weights": {
     "population": 3,
     "housing": 4,
@@ -253,35 +255,34 @@ Sample request:
 
 Success response: `200 OK`
 
+The example below is abbreviated for readability. Actual responses include every
+supported year, and each year includes the full CSV-backed area list.
+
 ```json
 {
   "success": true,
   "data": {
-    "year": 2037,
-    "weights": {
-      "population": 3,
-      "housing": 4,
-      "climate": 2
-    },
     "is_mock": true,
-    "areas": [
+    "years": [
       {
-        "area_id": 1,
-        "asgs_code": "206011106",
-        "sa2_code": "206011106",
-        "name": "Brunswick East",
-        "year": 2037,
-        "factor_scores": {
-          "population": 50,
-          "housing": 50,
-          "climate": 50
-        },
-        "weights": {
-          "population": 3,
-          "housing": 4,
-          "climate": 2
-        },
-        "liveability_score": 50.0
+        "year": 2026,
+        "areas": [
+          {
+            "area_id": 1,
+            "asgs_code": "206011106",
+            "sa2_code": "206011106",
+            "name": "Brunswick East",
+            "factor_scores": {
+              "population": 50,
+              "housing": 50,
+              "climate": 50
+            }
+          }
+        ]
+      },
+      {
+        "year": 2027,
+        "areas": []
       }
     ]
   }
