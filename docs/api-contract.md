@@ -157,8 +157,9 @@ Success response: `200 OK`
 - `sa2_code` is the canonical geographic join key between map features and
   calculation results.
 - `asgs_code` is a backward-compatible alias for `sa2_code`.
-- All current area factor scores are mock values of `50`.
-- Calculate returns one result set for every supported year in a single response.
+- Area factor scores currently come from the configured database.
+- Calculate returns one result set for every year from 2026 through 2052 in a
+  single response.
 - Liveability score calculations are currently performed by the frontend. The
   backend returns factor-score data only.
 - No Redis, PostgreSQL models, migrations, external open-data calls, user
@@ -215,15 +216,15 @@ Success response: `200 OK`
       }
     ],
     "is_mock": true,
-    "mock_notice": "Liveability data and calculation are mock values while the DS/AI implementation is pending."
+    "mock_notice": "Some liveability responses still include temporary or mock values while the DS/AI implementation is pending."
   }
 }
 ```
 
 ## Calculate
 
-Purpose: return mock area factor-score data for all CSV-backed SA2 areas across
-all supported years.
+Purpose: return real area factor-score data for all CSV-backed SA2 areas across
+every year from 2026 through 2052.
 
 Method and URL: `POST /api/v1/liveability/calculate/`
 
@@ -236,10 +237,9 @@ Request requirements:
 - Boolean values are rejected, even though Python treats booleans as integer-like.
 - Unexpected factor keys are rejected.
 - `weights` is retained for request compatibility and validation. It is not used
-  in the temporary backend mock factor-score response because liveability scores
-  are currently calculated by the frontend.
-- The response includes results for every supported year:
-  `[2026, 2027, 2032, 2037, 2042, 2047, 2052]`.
+  in the backend factor-score response because liveability scores are currently
+  calculated by the frontend.
+- The response includes results for every year from 2026 through 2052 inclusive.
 
 Sample request:
 
@@ -256,13 +256,14 @@ Sample request:
 Success response: `200 OK`
 
 The example below is abbreviated for readability. Actual responses include every
-supported year, and each year includes the full CSV-backed area list.
+year from 2026 through 2052, and each year includes the full CSV-backed area
+list.
 
 ```json
 {
   "success": true,
   "data": {
-    "is_mock": true,
+    "is_mock": false,
     "years": [
       {
         "year": 2026,
@@ -273,16 +274,12 @@ supported year, and each year includes the full CSV-backed area list.
             "sa2_code": "206011106",
             "name": "Brunswick East",
             "factor_scores": {
-              "population": 50,
-              "housing": 50,
-              "climate": 50
+              "population": 48.0,
+              "housing": 64.24,
+              "climate": 81.06
             }
           }
         ]
-      },
-      {
-        "year": 2027,
-        "areas": []
       }
     ]
   }
@@ -309,8 +306,7 @@ Validation-error response: `400 Bad Request`
 
 ## TODOs
 
-- Replace the mock area data with Rui's DS/AI area scores.
-- Replace the dummy normalised weighted-average calculation with Rui's real
-  DS/AI calculation function.
+- Continue replacing temporary data paths with Rui's final DS/AI implementation
+  where needed.
 - Replace the temporary CSV-backed area repository with the final MySQL/database
   area data source.

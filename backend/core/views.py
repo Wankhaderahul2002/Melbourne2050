@@ -100,7 +100,7 @@ def liveability_calculate(request):
     return Response({
         "success": True,
         "data": {
-            "is_mock": True,
+            "is_mock": False,
             "years": years,
         },
     })
