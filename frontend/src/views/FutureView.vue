@@ -10,6 +10,7 @@ import ProjectionSummary from '@/components/future/ProjectionSummary.vue'
 import BasePanel from '@/components/BasePanel.vue'
 
 import { getLiveabilityConfig, calculateLiveability, getLiveabilityAreas } from '@/services/liveability'
+import { applyLiveabilityScores } from '@/utils/liveabilityScore'
 
 const selectedYear = ref(2027)
 
@@ -21,10 +22,12 @@ const selectedArea = ref(null)
 const score = ref(0)
 
 const areaResults = ref([])
+const rawAreaResults = ref([])
+
+const allYearResults = ref([])
+
 const supportedYears = ref([])
 const areaGeoJson = ref(null)
-
-const configLoaded = ref(false)
 
 function handleAreaSelected(area) {
   selectedArea.value = area
@@ -37,24 +40,22 @@ async function loadLiveabilityConfig() {
     const config = response.data
 
     supportedYears.value = config.supported_years.filter(
-      (year) => year > config.current_year,
-    )
+        (year) => year > config.current_year,
+      )
 
     if (supportedYears.value.length > 0) {
       selectedYear.value = supportedYears.value[0]
     }
     const factorDefaults = Object.fromEntries(
-      config.factors.map((factor) => [
-        factor.key,
-        factor.weight.default,
-      ]),
-    )
+        config.factors.map((factor) => [
+          factor.key,
+          factor.weight.default,
+        ]),
+      )
 
     population.value = factorDefaults.population
     housing.value = factorDefaults.housing
     climate.value = factorDefaults.climate
-
-    configLoaded.value = true
 
     await loadLiveabilityResults()
   } catch (error) {
@@ -65,16 +66,110 @@ async function loadLiveabilityConfig() {
 async function loadLiveabilityResults() {
   try {
     const response = await calculateLiveability({
-      year: selectedYear.value,
-      population: population.value,
-      housing: housing.value,
-      climate: climate.value,
-    })
+        year: selectedYear.value,
+        population: population.value,
+        housing: housing.value,
+        climate: climate.value,
+      })
 
-    areaResults.value = response.data.areas
+    const data = response.data
+    if (Array.isArray(data.years)) {
+      allYearResults.value =
+        data.years
+
+      selectYearResults()
+
+      return
+    }
+    allYearResults.value = []
+    rawAreaResults.value = data.areas ?? []
+
+    recalculateLiveabilityScores()
   } catch (error) {
     console.error('Failed to calculate liveability:', error)
   }
+}
+
+function selectYearResults() {
+  const yearData = allYearResults.value.find((item) =>
+        Number(item.year) ===
+        Number(selectedYear.value),
+    )
+
+  rawAreaResults.value = yearData?.areas ?? []
+  recalculateLiveabilityScores()
+}
+
+function hasCompleteFactorScores(area) {
+  const factors = area?.factor_scores
+
+  return (
+    factors?.population !== null &&
+    factors?.population !== undefined &&
+    factors?.housing !== null &&
+    factors?.housing !== undefined &&
+    factors?.climate !== null &&
+    factors?.climate !== undefined
+  )
+}
+
+function recalculateLiveabilityScores() {
+  const weights = {
+    population: population.value,
+    housing: housing.value,
+    climate: climate.value,
+  }
+
+  areaResults.value = applyLiveabilityScores(rawAreaResults.value, weights)
+  if (!selectedArea.value) {
+    return
+  }
+
+  const selectedCode = String(
+    selectedArea.value.areaCode ??
+    selectedArea.value.sa2Code ??
+    selectedArea.value.asgsCode ??
+    '',
+  )
+
+  const updatedArea = areaResults.value.find((area) =>
+        String(
+          area.sa2_code ??
+          area.asgs_code ??
+          '',
+        ) === selectedCode,
+    )
+
+  if (!updatedArea || !hasCompleteFactorScores(updatedArea)) {
+    selectedArea.value = null
+    score.value = 0
+    return
+  }
+
+  const updatedScore = Number(updatedArea.liveability_score ?? 0)
+
+  selectedArea.value = {
+    ...selectedArea.value,
+
+    score: updatedScore,
+
+    properties: {
+      ...selectedArea.value.properties,
+
+      score: updatedScore,
+
+      populationScore:
+        updatedArea.factor_scores.population,
+
+      housingScore:
+        updatedArea.factor_scores.housing,
+
+      climateScore:
+        updatedArea.factor_scores.climate,
+    },
+  }
+
+  score.value = updatedScore
 }
 
 async function loadLiveabilityAreas() {
@@ -87,11 +182,18 @@ async function loadLiveabilityAreas() {
 }
 
 watch(
-  [selectedYear, population, housing, climate],
+  selectedYear,
   () => {
-    if (configLoaded.value) {
-      loadLiveabilityResults()
+    if (allYearResults.value.length > 0) {
+      selectYearResults()
     }
+  },
+)
+
+watch(
+  [population, housing, climate],
+  () => {
+    recalculateLiveabilityScores()
   },
 )
 

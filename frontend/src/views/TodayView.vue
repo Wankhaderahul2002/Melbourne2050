@@ -7,6 +7,7 @@ import LiveabilityScore from '@/components/liveability/LiveabilityScore.vue'
 import LiveabilityMap from '@/components/liveability/LiveabilityMap.vue'
 import BasePanel from '@/components/BasePanel.vue'
 import { getLiveabilityConfig, calculateLiveability, getLiveabilityAreas } from '@/services/liveability'
+import { applyLiveabilityScores } from '@/utils/liveabilityScore'
 
 const population = ref(3)
 const housing = ref(3)
@@ -17,6 +18,7 @@ const selectedArea = ref(null)
 const score = ref(0)
 const currentYear = ref(2026)
 const areaResults = ref([])
+const rawAreaResults = ref([])
 const areaGeoJson = ref(null)
 
 function handleAreaSelected(area) {
@@ -66,10 +68,83 @@ async function loadLiveabilityResults() {
       climate: climate.value,
     })
 
-    areaResults.value = response.data.areas
+    const data = response.data
+
+    if (Array.isArray(data.years)) {
+      const currentYearData = data.years.find(
+        (item) => item.year === currentYear.value,
+      )
+
+      rawAreaResults.value = currentYearData?.areas ?? []
+    } else {
+      // Temporary support for current backend response
+      rawAreaResults.value = data.areas ?? []
+    }
+
+    recalculateLiveabilityScores()
   } catch (error) {
     console.error('Failed to calculate liveability:', error)
   }
+}
+
+function recalculateLiveabilityScores() {
+  const weights = {
+    population: population.value,
+    housing: housing.value,
+    climate: climate.value,
+  }
+  areaResults.value = applyLiveabilityScores(
+    rawAreaResults.value,
+    weights,
+  )
+  if (!selectedArea.value) {
+    return
+  }
+
+  const selectedCode = String(
+    selectedArea.value.areaCode ??
+    selectedArea.value.sa2Code ??
+    selectedArea.value.asgsCode ??
+    '',
+  )
+
+  const updatedArea = areaResults.value.find(
+    (area) =>
+      String(
+        area.sa2_code ??
+        area.asgs_code ??
+        '',
+      ) === selectedCode,
+  )
+
+  if (!updatedArea) {
+    return
+  }
+
+  const updatedScore = Number(updatedArea.liveability_score ?? 0)
+
+  selectedArea.value = {
+    ...selectedArea.value,
+
+    score: updatedScore,
+
+    properties: {
+      ...selectedArea.value.properties,
+
+      score: updatedScore,
+
+      populationScore:
+        updatedArea.factor_scores?.population ?? null,
+
+      housingScore:
+        updatedArea.factor_scores?.housing ?? null,
+
+      climateScore:
+        updatedArea.factor_scores?.climate ?? null,
+    },
+  }
+
+  score.value = updatedScore
 }
 
 onMounted(() => {
@@ -80,7 +155,7 @@ onMounted(() => {
 watch(
   [population, housing, climate],
   () => {
-    loadLiveabilityResults()
+    recalculateLiveabilityScores()
   },
 )
 </script>

@@ -19,7 +19,7 @@ defineProps({
 
 <template>
   <div class="projection-summary">
-    <article class="projection-card">
+    <!-- <article class="projection-card">
       <span>Population</span>
       <strong>{{ population }}</strong>
     </article>
@@ -32,7 +32,7 @@ defineProps({
     <article class="projection-card">
       <span>Climate</span>
       <strong>{{ climate }}</strong>
-    </article>
+    </article> -->
   </div>
 </template>
 
