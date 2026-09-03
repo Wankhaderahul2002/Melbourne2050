@@ -29,6 +29,13 @@ MOCK_DB_FACTOR_SCORES = {
 }
 
 
+def to_float_or_none(score):
+    if score is None:
+        return None
+
+    return float(score)
+
+
 def build_mock_factor_score_rows():
     return [
         (
@@ -46,9 +53,9 @@ def build_mock_factor_score_rows():
 def build_mock_factor_score_lookup(rows=None):
     return {
         (str(sa2_code), int(year)): {
-            "population": float(population_score),
-            "housing": float(housing_score),
-            "climate": float(climate_score),
+            "population": to_float_or_none(population_score),
+            "housing": to_float_or_none(housing_score),
+            "climate": to_float_or_none(climate_score),
         }
         for (
             sa2_code,
@@ -480,6 +487,34 @@ class LiveabilityApiTests(APISimpleTestCase):
             "climate": 81.06,
         })
 
+    def test_calculation_returns_null_for_missing_factor_scores(self):
+        rows = build_mock_factor_score_rows()
+        rows[0] = (
+            "206011106",
+            2026,
+            None,
+            None,
+            Decimal("81.06"),
+        )
+        self.patch_factor_score_lookup(rows)
+
+        response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "weights": VALID_WEIGHTS,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        first_area = response.data["data"]["years"][0]["areas"][0]
+        self.assertEqual(first_area["sa2_code"], "206011106")
+        self.assertEqual(first_area["factor_scores"], {
+            "population": None,
+            "housing": None,
+            "climate": 81.06,
+        })
+
     def test_areas_and_calculation_return_same_sa2_codes(self):
         self.patch_factor_score_lookup()
 
@@ -694,6 +729,26 @@ class LiveabilityServiceTests(TestCase):
         self.assertEqual(lookup[("206011106", 2026)], {
             "population": 48.0,
             "housing": 64.24,
+            "climate": 81.06,
+        })
+
+    def test_factor_score_lookup_preserves_null_factor_scores(self):
+        cursor = self.patch_factor_score_cursor([
+            (
+                "206011106",
+                2026,
+                None,
+                None,
+                Decimal("81.06"),
+            ),
+        ])
+
+        lookup = get_factor_score_lookup()
+
+        cursor.execute.assert_called_once()
+        self.assertEqual(lookup[("206011106", 2026)], {
+            "population": None,
+            "housing": None,
             "climate": 81.06,
         })
 
