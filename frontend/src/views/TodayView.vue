@@ -70,31 +70,81 @@ async function loadLiveabilityResults() {
 
     const data = response.data
 
-if (Array.isArray(data.years)) {
-  const currentYearData = data.years.find(
-    (item) => item.year === currentYear.value,
-  )
+    if (Array.isArray(data.years)) {
+      const currentYearData = data.years.find(
+        (item) => item.year === currentYear.value,
+      )
 
-  rawAreaResults.value = currentYearData?.areas ?? []
-} else {
-  // Temporary support for current backend response
-  rawAreaResults.value = data.areas ?? []
-}
+      rawAreaResults.value = currentYearData?.areas ?? []
+    } else {
+      // Temporary support for current backend response
+      rawAreaResults.value = data.areas ?? []
+    }
 
-recalculateLiveabilityScores()  } catch (error) {
+    recalculateLiveabilityScores()
+  } catch (error) {
     console.error('Failed to calculate liveability:', error)
   }
 }
 
 function recalculateLiveabilityScores() {
+  const weights = {
+    population: population.value,
+    housing: housing.value,
+    climate: climate.value,
+  }
   areaResults.value = applyLiveabilityScores(
     rawAreaResults.value,
-    {
-      population: population.value,
-      housing: housing.value,
-      climate: climate.value,
-    },
+    weights,
   )
+  if (!selectedArea.value) {
+    return
+  }
+
+  const selectedCode = String(
+    selectedArea.value.areaCode ??
+    selectedArea.value.sa2Code ??
+    selectedArea.value.asgsCode ??
+    '',
+  )
+
+  const updatedArea = areaResults.value.find(
+    (area) =>
+      String(
+        area.sa2_code ??
+        area.asgs_code ??
+        '',
+      ) === selectedCode,
+  )
+
+  if (!updatedArea) {
+    return
+  }
+
+  const updatedScore = Number(updatedArea.liveability_score ?? 0)
+
+  selectedArea.value = {
+    ...selectedArea.value,
+
+    score: updatedScore,
+
+    properties: {
+      ...selectedArea.value.properties,
+
+      score: updatedScore,
+
+      populationScore:
+        updatedArea.factor_scores?.population ?? null,
+
+      housingScore:
+        updatedArea.factor_scores?.housing ?? null,
+
+      climateScore:
+        updatedArea.factor_scores?.climate ?? null,
+    },
+  }
+
+  score.value = updatedScore
 }
 
 onMounted(() => {

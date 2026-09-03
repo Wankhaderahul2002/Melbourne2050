@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import MapLegend from './MapLegend.vue'
+import LiveabilityMethodFooter from './LiveabilityMethodFooter.vue'
 
 const props = defineProps({
   year: {
@@ -71,9 +72,15 @@ function getScoreCategory(score) {
 }
 
 function formatScore(value) {
-  return Number.isInteger(value)
-    ? value
-    : value.toFixed(1)
+  const number = Number(value)
+
+  if (!Number.isFinite(number)) {
+    return '—'
+  }
+
+  return Number.isInteger(number)
+    ? number
+    : number.toFixed(1)
 }
 
 function buildScoredGeoJson() {
@@ -97,17 +104,28 @@ function buildScoredGeoJson() {
       const result =
         resultByAreaCode.get(areaCode)
 
-      const score =
-        result?.liveability_score ?? 0
-
       const populationScore =
-        result?.factor_scores?.population ?? 0
+        result?.factor_scores?.population
 
       const housingScore =
-        result?.factor_scores?.housing ?? 0
+        result?.factor_scores?.housing
 
       const climateScore =
-        result?.factor_scores?.climate ?? 0
+        result?.factor_scores?.climate
+
+      const liveabilityScore =
+        result?.liveability_score
+
+      const hasData =
+        result !== undefined &&
+        populationScore !== null &&
+        populationScore !== undefined &&
+        housingScore !== null &&
+        housingScore !== undefined &&
+        climateScore !== null &&
+        climateScore !== undefined &&
+        liveabilityScore !== null &&
+        liveabilityScore !== undefined
 
       return {
         ...feature,
@@ -116,11 +134,27 @@ function buildScoredGeoJson() {
           ...feature.properties,
 
           areaCode,
+          hasData,
 
-          score,
-          populationScore,
-          housingScore,
-          climateScore,
+          score:
+            hasData
+              ? Number(liveabilityScore)
+              : null,
+
+          populationScore:
+            hasData
+              ? Number(populationScore)
+              : null,
+
+          housingScore:
+            hasData
+              ? Number(housingScore)
+              : null,
+
+          climateScore:
+            hasData
+              ? Number(climateScore)
+              : null,
         },
       }
     }),
@@ -169,25 +203,6 @@ function showHoverPopup(event) {
     properties.name ||
     'Selected area'
 
-  const populationScore = Number(
-    properties.populationScore ?? 0,
-  )
-
-  const housingScore = Number(
-    properties.housingScore ?? 0,
-  )
-
-  const climateScore = Number(
-    properties.climateScore ?? 0,
-  )
-
-  const liveabilityScore = Number(
-    properties.score ?? 0,
-  )
-
-  const category =
-    getScoreCategory(liveabilityScore)
-
   const content =
     document.createElement('div')
 
@@ -208,7 +223,44 @@ function showHoverPopup(event) {
   year.textContent =
     `Active year · ${props.year}`
 
-  // Condition scores
+  content.appendChild(title)
+  content.appendChild(year)
+
+  if (!properties.hasData) {
+    const message =
+      document.createElement('div')
+
+    message.className =
+      'hover-card-no-data'
+
+    message.textContent =
+      'Liveability data is unavailable for this area.'
+
+    content.appendChild(message)
+
+    hoverPopup
+      .setLngLat(event.lngLat)
+      .setDOMContent(content)
+      .addTo(map)
+
+    return
+  }
+
+  const populationScore =
+    Number(properties.populationScore)
+
+  const housingScore =
+    Number(properties.housingScore)
+
+  const climateScore =
+    Number(properties.climateScore)
+
+  const liveabilityScore =
+    Number(properties.score)
+
+  const category =
+    getScoreCategory(liveabilityScore)
+
   const conditions =
     document.createElement('div')
 
@@ -288,8 +340,6 @@ function showHoverPopup(event) {
   total.appendChild(totalLabel)
   total.appendChild(totalValue)
 
-  content.appendChild(title)
-  content.appendChild(year)
   content.appendChild(conditions)
   content.appendChild(divider)
   content.appendChild(total)
@@ -336,22 +386,36 @@ function addAreaLayers() {
 
     paint: {
       'fill-color': [
-        'step',
-        ['coalesce', ['get', 'score'], 0],
+        'case',
 
-        '#b84a4a',
+        ['!', ['get', 'hasData']],
+        '#d9e1e8',
 
-        40,
-        '#d99a2b',
+        [
+          'step',
+          ['get', 'score'],
 
-        65,
-        '#2f8f7b',
+          '#b84a4a',
 
-        85,
-        '#8b5cf6',
+          40,
+          '#d99a2b',
+
+          65,
+          '#2f8f7b',
+
+          85,
+          '#8b5cf6',
+        ],
       ],
 
-      'fill-opacity': 0.65,
+      'fill-opacity': [
+        'case',
+
+        ['!', ['get', 'hasData']],
+        0.35,
+
+        0.65,
+      ],
     },
   })
 
@@ -382,19 +446,26 @@ function addAreaLayers() {
 
     paint: {
       'line-color': [
-        'step',
-        ['coalesce', ['get', 'score'], 0],
+        'case',
 
-        '#b84a4a',
+        ['!', ['get', 'hasData']],
+        '#f4f7fa',
 
-        40,
-        '#d99a2b',
+        [
+          'step',
+          ['get', 'score'],
 
-        65,
-        '#2f8f7b',
+          '#b84a4a',
 
-        85,
-        '#8b5cf6',
+          40,
+          '#d99a2b',
+
+          65,
+          '#2f8f7b',
+
+          85,
+          '#8b5cf6',
+        ],
       ],
 
       'line-width': 3,
@@ -488,10 +559,13 @@ function addAreaLayers() {
       const properties =
         feature.properties || {}
 
+      if (!properties.hasData) {
+        return
+      }
+
       const clickedAreaCode =
         String(properties.areaCode || '')
 
-      // Click selected suburb again → unselect
       if (
         clickedAreaCode &&
         clickedAreaCode === getSelectedAreaCode()
@@ -518,9 +592,8 @@ function addAreaLayers() {
           properties.name ||
           'Selected area',
 
-        score: Number(
-          properties.score || 0,
-        ),
+        score:
+          Number(properties.score),
 
         properties,
       })
@@ -635,6 +708,7 @@ onUnmounted(() => {
       class="map-container"
       aria-label="Interactive Melbourne liveability map"
     />
+    <LiveabilityMethodFooter />
   </section>
 </template>
 
@@ -749,6 +823,13 @@ onUnmounted(() => {
 
   font-size: 9px;
   font-weight: 600;
+}
+
+:global(.hover-card-no-data) {
+  color: var(--color-text-secondary);
+
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 :global(.hover-card-conditions) {

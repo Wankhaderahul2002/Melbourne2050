@@ -19,6 +19,11 @@
       <span class="legend-dot recommended"></span>
       <span>Recommended</span>
     </div>
+
+    <div class="legend-item">
+      <span class="legend-dot no-data"></span>
+      <span>No data</span>
+    </div>
   </div>
 </template>
 
@@ -62,5 +67,9 @@
 
 .recommended {
   background: #8b5cf6;
+}
+
+.no-data {
+  background: #d9e1e8;
 }
 </style>
