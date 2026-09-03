@@ -1,5 +1,5 @@
 from .area_data import get_area_records
-from .liveability_constants import FACTOR_DEFINITIONS
+from .liveability_constants import FACTOR_DEFINITIONS, SUPPORTED_YEARS
 
 
 def calculate_weighted_average(factor_scores, weights):
@@ -23,7 +23,6 @@ def calculate_area_liveability(year, weights):
         factor: 50
         for factor in FACTOR_DEFINITIONS
     }
-    liveability_score = calculate_weighted_average(factor_scores, weights)
 
     return [
         {
@@ -31,10 +30,17 @@ def calculate_area_liveability(year, weights):
             "asgs_code": area_record["sa2_code"],
             "sa2_code": area_record["sa2_code"],
             "name": area_record["name"],
-            "year": year,
             "factor_scores": factor_scores.copy(),
-            "weights": weights,
-            "liveability_score": liveability_score,
         }
         for area_record in get_area_records()
+    ]
+
+
+def calculate_liveability_for_supported_years(weights):
+    return [
+        {
+            "year": year,
+            "areas": calculate_area_liveability(year, weights),
+        }
+        for year in SUPPORTED_YEARS
     ]
