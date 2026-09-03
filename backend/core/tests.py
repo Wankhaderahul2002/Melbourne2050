@@ -1,9 +1,19 @@
+from decimal import Decimal
+from unittest import TestCase
+from unittest.mock import patch
+
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APISimpleTestCase
 
 from .area_data import get_area_records
-from .liveability_service import calculate_area_liveability, calculate_weighted_average
+from .liveability_constants import CALCULATION_YEARS, MOCK_NOTICE, SUPPORTED_YEARS
+from .liveability_service import (
+    calculate_liveability_for_supported_years,
+    calculate_weighted_average,
+    get_factor_score_lookup,
+    MissingFactorScoreError,
+)
 
 
 VALID_WEIGHTS = {
@@ -12,8 +22,52 @@ VALID_WEIGHTS = {
     "climate": 3,
 }
 
+MOCK_DB_FACTOR_SCORES = {
+    "population": Decimal("48.0"),
+    "housing": Decimal("64.24"),
+    "climate": Decimal("81.06"),
+}
 
-class HomeApiTests(APITestCase):
+
+def to_float_or_none(score):
+    if score is None:
+        return None
+
+    return float(score)
+
+
+def build_mock_factor_score_rows():
+    return [
+        (
+            area_record["sa2_code"],
+            year,
+            MOCK_DB_FACTOR_SCORES["population"],
+            MOCK_DB_FACTOR_SCORES["housing"],
+            MOCK_DB_FACTOR_SCORES["climate"],
+        )
+        for area_record in get_area_records()
+        for year in CALCULATION_YEARS
+    ]
+
+
+def build_mock_factor_score_lookup(rows=None):
+    return {
+        (str(sa2_code), int(year)): {
+            "population": to_float_or_none(population_score),
+            "housing": to_float_or_none(housing_score),
+            "climate": to_float_or_none(climate_score),
+        }
+        for (
+            sa2_code,
+            year,
+            population_score,
+            housing_score,
+            climate_score,
+        ) in (rows or build_mock_factor_score_rows())
+    }
+
+
+class HomeApiTests(APISimpleTestCase):
     def test_home_endpoint_returns_success_response(self):
         response = self.client.get(reverse("home"))
 
@@ -136,7 +190,17 @@ class HomeApiTests(APITestCase):
         )
 
 
-class LiveabilityApiTests(APITestCase):
+class LiveabilityApiTests(APISimpleTestCase):
+    def patch_factor_score_lookup(self, rows=None):
+        lookup_patcher = patch(
+            "core.liveability_service.get_factor_score_lookup",
+            return_value=build_mock_factor_score_lookup(rows),
+        )
+        lookup = lookup_patcher.start()
+        self.addCleanup(lookup_patcher.stop)
+
+        return lookup
+
     def test_areas_endpoint_returns_feature_collection(self):
         response = self.client.get(reverse("liveability-areas"))
 
@@ -262,6 +326,7 @@ class LiveabilityApiTests(APITestCase):
             [2026, 2027, 2032, 2037, 2042, 2047, 2052],
         )
         self.assertTrue(data["is_mock"])
+        self.assertEqual(data["mock_notice"], MOCK_NOTICE)
         self.assertEqual(
             [factor["key"] for factor in data["factors"]],
             ["population", "housing", "climate"],
@@ -273,10 +338,11 @@ class LiveabilityApiTests(APITestCase):
             self.assertEqual(factor["weight"]["default"], 3)
 
     def test_calculation_success_with_default_weights(self):
+        lookup = self.patch_factor_score_lookup()
+
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": VALID_WEIGHTS,
             },
             format="json",
@@ -286,22 +352,32 @@ class LiveabilityApiTests(APITestCase):
         self.assertTrue(response.data["success"])
 
         data = response.data["data"]
-        self.assertEqual(data["year"], 2037)
-        self.assertEqual(data["weights"], VALID_WEIGHTS)
-        self.assertTrue(data["is_mock"])
-        self.assertEqual(len(data["areas"]), 361)
+        self.assertFalse(data["is_mock"])
+        self.assertEqual(
+            [year_result["year"] for year_result in data["years"]],
+            CALCULATION_YEARS,
+        )
+        self.assertEqual(len(data["years"]), 27)
 
-        area = data["areas"][0]
+        first_year = data["years"][0]
+        self.assertEqual(first_year["year"], 2026)
+        self.assertEqual(len(first_year["areas"]), 361)
+
+        area = first_year["areas"][0]
+        self.assertEqual(area["area_id"], 1)
+        self.assertEqual(area["sa2_code"], "206011106")
         self.assertEqual(area["asgs_code"], area["sa2_code"])
+        self.assertEqual(area["name"], "Brunswick East")
         self.assertEqual(area["factor_scores"], {
-            "population": 50,
-            "housing": 50,
-            "climate": 50,
+            "population": 48.0,
+            "housing": 64.24,
+            "climate": 81.06,
         })
-        self.assertEqual(area["weights"], VALID_WEIGHTS)
-        self.assertEqual(area["liveability_score"], 50.0)
+        lookup.assert_called_once()
 
     def test_calculation_success_with_different_valid_weights(self):
+        self.patch_factor_score_lookup()
+
         weights = {
             "population": 3,
             "housing": 4,
@@ -311,37 +387,141 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": weights,
             },
             format="json",
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["data"]["weights"], weights)
-        self.assertEqual(response.data["data"]["areas"][0]["liveability_score"], 50.0)
+        self.assertEqual(len(response.data["data"]["years"]), len(CALCULATION_YEARS))
+        self.assertEqual(len(response.data["data"]["years"][0]["areas"]), 361)
+
+    def test_calculation_weights_do_not_change_database_factor_scores(self):
+        self.patch_factor_score_lookup()
+
+        first_response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "weights": {
+                    "population": 1,
+                    "housing": 1,
+                    "climate": 1,
+                },
+            },
+            format="json",
+        )
+        second_response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "weights": {
+                    "population": 5,
+                    "housing": 1,
+                    "climate": 1,
+                },
+            },
+            format="json",
+        )
+
+        first_area = first_response.data["data"]["years"][0]["areas"][0]
+        second_area = second_response.data["data"]["years"][0]["areas"][0]
+        self.assertEqual(first_area["factor_scores"], second_area["factor_scores"])
 
     def test_calculation_returns_sa2_code(self):
+        self.patch_factor_score_lookup()
+
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": VALID_WEIGHTS,
             },
             format="json",
         )
 
-        area = response.data["data"]["areas"][0]
+        area = response.data["data"]["years"][0]["areas"][0]
         self.assertIn("sa2_code", area)
         self.assertEqual(area["sa2_code"], get_area_records()[0]["sa2_code"])
         self.assertEqual(area["asgs_code"], area["sa2_code"])
 
+    def test_calculation_returns_areas_for_every_calculation_year(self):
+        self.patch_factor_score_lookup()
+
+        response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "weights": VALID_WEIGHTS,
+            },
+            format="json",
+        )
+
+        year_results = response.data["data"]["years"]
+
+        self.assertEqual(len(year_results), 27)
+        self.assertEqual(
+            [year_result["year"] for year_result in year_results],
+            list(range(2026, 2053)),
+        )
+
+        for year_result in year_results:
+            with self.subTest(year=year_result["year"]):
+                self.assertIn(year_result["year"], CALCULATION_YEARS)
+                self.assertEqual(len(year_result["areas"]), 361)
+
+    def test_calculation_maps_database_scores_by_sa2_code_and_year(self):
+        self.patch_factor_score_lookup()
+
+        response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "weights": VALID_WEIGHTS,
+            },
+            format="json",
+        )
+        first_year = response.data["data"]["years"][0]
+        first_area = first_year["areas"][0]
+
+        self.assertEqual(first_year["year"], 2026)
+        self.assertEqual(first_area["sa2_code"], "206011106")
+        self.assertEqual(first_area["factor_scores"], {
+            "population": 48.0,
+            "housing": 64.24,
+            "climate": 81.06,
+        })
+
+    def test_calculation_returns_null_for_missing_factor_scores(self):
+        rows = build_mock_factor_score_rows()
+        rows[0] = (
+            "206011106",
+            2026,
+            None,
+            None,
+            Decimal("81.06"),
+        )
+        self.patch_factor_score_lookup(rows)
+
+        response = self.client.post(
+            reverse("liveability-calculate"),
+            {
+                "weights": VALID_WEIGHTS,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        first_area = response.data["data"]["years"][0]["areas"][0]
+        self.assertEqual(first_area["sa2_code"], "206011106")
+        self.assertEqual(first_area["factor_scores"], {
+            "population": None,
+            "housing": None,
+            "climate": 81.06,
+        })
+
     def test_areas_and_calculation_return_same_sa2_codes(self):
+        self.patch_factor_score_lookup()
+
         areas_response = self.client.get(reverse("liveability-areas"))
         calculation_response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": VALID_WEIGHTS,
             },
             format="json",
@@ -351,68 +531,20 @@ class LiveabilityApiTests(APITestCase):
             feature["properties"]["sa2_code"]
             for feature in areas_response.data["data"]["features"]
         }
-        calculation_sa2_codes = {
-            area["sa2_code"]
-            for area in calculation_response.data["data"]["areas"]
-        }
 
-        self.assertEqual(area_sa2_codes, calculation_sa2_codes)
+        for year_result in calculation_response.data["data"]["years"]:
+            with self.subTest(year=year_result["year"]):
+                calculation_sa2_codes = {
+                    area["sa2_code"]
+                    for area in year_result["areas"]
+                }
 
-    def test_each_confirmed_year_is_accepted(self):
-        for year in [2026, 2027, 2032, 2037, 2042, 2047, 2052]:
-            with self.subTest(year=year):
-                response = self.client.post(
-                    reverse("liveability-calculate"),
-                    {
-                        "year": year,
-                        "weights": VALID_WEIGHTS,
-                    },
-                    format="json",
-                )
-
-                self.assertEqual(response.status_code, status.HTTP_200_OK)
-                self.assertEqual(response.data["data"]["year"], year)
-
-    def test_missing_year(self):
-        response = self.client.post(
-            reverse("liveability-calculate"),
-            {"weights": VALID_WEIGHTS},
-            format="json",
-        )
-
-        self.assert_validation_error(response)
-        self.assertIn("year", response.data["error"]["details"])
-
-    def test_unsupported_year(self):
-        response = self.client.post(
-            reverse("liveability-calculate"),
-            {
-                "year": 2028,
-                "weights": VALID_WEIGHTS,
-            },
-            format="json",
-        )
-
-        self.assert_validation_error(response)
-        self.assertIn("year", response.data["error"]["details"])
-
-    def test_previously_supported_year_is_rejected(self):
-        response = self.client.post(
-            reverse("liveability-calculate"),
-            {
-                "year": 2035,
-                "weights": VALID_WEIGHTS,
-            },
-            format="json",
-        )
-
-        self.assert_validation_error(response)
-        self.assertIn("year", response.data["error"]["details"])
+                self.assertEqual(area_sa2_codes, calculation_sa2_codes)
 
     def test_missing_weights(self):
         response = self.client.post(
             reverse("liveability-calculate"),
-            {"year": 2037},
+            {},
             format="json",
         )
 
@@ -423,7 +555,6 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": {
                     "population": 3,
                     "housing": 4,
@@ -439,7 +570,6 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": {
                     "population": 3,
                     "housing": 4,
@@ -457,7 +587,6 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": {
                     "population": 0,
                     "housing": 4,
@@ -474,7 +603,6 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": {
                     "population": 3,
                     "housing": 6,
@@ -491,7 +619,6 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": {
                     "population": 3,
                     "housing": "4",
@@ -508,7 +635,6 @@ class LiveabilityApiTests(APITestCase):
         response = self.client.post(
             reverse("liveability-calculate"),
             {
-                "year": 2037,
                 "weights": {
                     "population": True,
                     "housing": 4,
@@ -524,7 +650,7 @@ class LiveabilityApiTests(APITestCase):
     def test_malformed_request_shape(self):
         response = self.client.post(
             reverse("liveability-calculate"),
-            [2037, VALID_WEIGHTS],
+            [VALID_WEIGHTS],
             format="json",
         )
 
@@ -537,7 +663,17 @@ class LiveabilityApiTests(APITestCase):
         self.assertEqual(response.data["error"]["status"], status.HTTP_400_BAD_REQUEST)
 
 
-class LiveabilityServiceTests(APITestCase):
+class LiveabilityServiceTests(TestCase):
+    def patch_factor_score_cursor(self, rows=None):
+        cursor_patcher = patch("core.liveability_service.connection.cursor")
+        cursor_factory = cursor_patcher.start()
+        self.addCleanup(cursor_patcher.stop)
+
+        cursor = cursor_factory.return_value.__enter__.return_value
+        cursor.fetchall.return_value = rows or build_mock_factor_score_rows()
+
+        return cursor
+
     def test_dummy_weighted_average_function(self):
         score = calculate_weighted_average(
             {
@@ -554,7 +690,9 @@ class LiveabilityServiceTests(APITestCase):
 
         self.assertEqual(score, 22.5)
 
-    def test_all_50_mock_scores_produce_50_for_valid_weight_combinations(self):
+    def test_database_scores_do_not_change_for_valid_weight_combinations(self):
+        cursor = self.patch_factor_score_cursor()
+
         weight_combinations = [
             {"population": 1, "housing": 1, "climate": 1},
             {"population": 5, "housing": 1, "climate": 1},
@@ -566,12 +704,64 @@ class LiveabilityServiceTests(APITestCase):
 
         for weights in weight_combinations:
             with self.subTest(weights=weights):
-                areas = calculate_area_liveability(2052, weights)
+                years = calculate_liveability_for_supported_years(weights)
 
-                for area in areas:
-                    self.assertEqual(area["factor_scores"], {
-                        "population": 50,
-                        "housing": 50,
-                        "climate": 50,
-                    })
-                    self.assertEqual(area["liveability_score"], 50.0)
+                for year_result in years:
+                    self.assertIn(year_result["year"], CALCULATION_YEARS)
+
+                    for area in year_result["areas"]:
+                        self.assertEqual(area["factor_scores"], {
+                            "population": 48.0,
+                            "housing": 64.24,
+                            "climate": 81.06,
+                        })
+
+        self.assertEqual(cursor.execute.call_count, len(weight_combinations))
+
+    def test_factor_score_lookup_executes_one_database_query(self):
+        cursor = self.patch_factor_score_cursor()
+
+        lookup = get_factor_score_lookup()
+
+        cursor.execute.assert_called_once()
+        _, query_params = cursor.execute.call_args.args
+        self.assertEqual(query_params, CALCULATION_YEARS)
+        self.assertEqual(lookup[("206011106", 2026)], {
+            "population": 48.0,
+            "housing": 64.24,
+            "climate": 81.06,
+        })
+
+    def test_factor_score_lookup_preserves_null_factor_scores(self):
+        cursor = self.patch_factor_score_cursor([
+            (
+                "206011106",
+                2026,
+                None,
+                None,
+                Decimal("81.06"),
+            ),
+        ])
+
+        lookup = get_factor_score_lookup()
+
+        cursor.execute.assert_called_once()
+        self.assertEqual(lookup[("206011106", 2026)], {
+            "population": None,
+            "housing": None,
+            "climate": 81.06,
+        })
+
+    def test_missing_database_scores_raise_clear_error(self):
+        rows = [
+            row
+            for row in build_mock_factor_score_rows()
+            if not (row[0] == "206011106" and row[1] == 2026)
+        ]
+        self.patch_factor_score_cursor(rows)
+
+        with self.assertRaisesRegex(
+            MissingFactorScoreError,
+            "Missing factor scores for SA2 206011106 in 2026.",
+        ):
+            calculate_liveability_for_supported_years(VALID_WEIGHTS)

@@ -2,7 +2,6 @@ from rest_framework import serializers
 
 from .liveability_constants import (
     FACTOR_DEFINITIONS,
-    SUPPORTED_YEARS,
     WEIGHT_MAX,
     WEIGHT_MIN,
 )
@@ -31,16 +30,7 @@ class StrictIntegerField(serializers.IntegerField):
 
 
 class LiveabilityCalculationSerializer(serializers.Serializer):
-    year = StrictIntegerField()
     weights = serializers.DictField()
-
-    def validate_year(self, value):
-        if value not in SUPPORTED_YEARS:
-            raise serializers.ValidationError(
-                "Year must be one of the supported years."
-            )
-
-        return value
 
     def validate_weights(self, value):
         expected_factors = set(FACTOR_DEFINITIONS)

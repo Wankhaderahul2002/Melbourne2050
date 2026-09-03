@@ -13,7 +13,7 @@ from .liveability_constants import (
     WEIGHT_MAX,
     WEIGHT_MIN,
 )
-from .liveability_service import calculate_area_liveability
+from .liveability_service import calculate_liveability_for_supported_years
 from .area_geojson import get_area_feature_collection
 from .models import TeamMember
 from .serializers import LiveabilityCalculationSerializer, TeamMemberSerializer
@@ -89,11 +89,10 @@ def liveability_calculate(request):
     serializer = LiveabilityCalculationSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
 
-    year = serializer.validated_data["year"]
     weights = serializer.validated_data["weights"]
 
     try:
-        areas = calculate_area_liveability(year, weights)
+        years = calculate_liveability_for_supported_years(weights)
     except Exception:
         logger.exception("Unexpected liveability calculation failure")
         raise
@@ -101,9 +100,7 @@ def liveability_calculate(request):
     return Response({
         "success": True,
         "data": {
-            "year": year,
-            "weights": weights,
-            "is_mock": True,
-            "areas": areas,
+            "is_mock": False,
+            "years": years,
         },
     })
