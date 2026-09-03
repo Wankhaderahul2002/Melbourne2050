@@ -23,11 +23,9 @@ def calculate_weighted_average(factor_scores, weights):
     return round(weighted_total / total_weight, 1)
 
 
-def _to_float_score(score, factor, sa2_code, year):
+def _to_float_score(score):
     if score is None:
-        raise MissingFactorScoreError(
-            f"Missing {factor} score for SA2 {sa2_code} in {year}."
-        )
+        return None
 
     return float(score)
 
@@ -63,24 +61,9 @@ def get_factor_score_lookup():
 
     return {
         (str(sa2_code), int(year)): {
-            "population": _to_float_score(
-                population_score,
-                "population",
-                sa2_code,
-                year,
-            ),
-            "housing": _to_float_score(
-                housing_score,
-                "housing",
-                sa2_code,
-                year,
-            ),
-            "climate": _to_float_score(
-                climate_score,
-                "climate",
-                sa2_code,
-                year,
-            ),
+            "population": _to_float_score(population_score),
+            "housing": _to_float_score(housing_score),
+            "climate": _to_float_score(climate_score),
         }
         for (
             sa2_code,

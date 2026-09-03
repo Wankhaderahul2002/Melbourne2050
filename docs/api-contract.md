@@ -240,6 +240,8 @@ Request requirements:
   in the backend factor-score response because liveability scores are currently
   calculated by the frontend.
 - The response includes results for every year from 2026 through 2052 inclusive.
+- Individual factor scores may be `null` when that metric is unavailable in the
+  source database.
 
 Sample request:
 
