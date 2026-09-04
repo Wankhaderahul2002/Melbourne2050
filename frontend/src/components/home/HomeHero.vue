@@ -11,57 +11,85 @@ defineProps({
   <section class="hero-section">
     <div class="hero-content">
       <p class="eyebrow">
-        {{ home.project_name }} • {{ home.start_year }}–{{ home.end_year }}
+        MELBOURNE LIVEABILITY
+        <span>•</span>
+        OPEN DATA
       </p>
 
       <h1>
-        {{ home.hero.title }}
+        Explore Melbourne through
+        <span>what matters to you.</span>
       </h1>
 
       <p class="hero-description">
-        {{ home.hero.description }}
+        Compare liveability across Greater Melbourne using
+        Population, Housing and Climate.
       </p>
 
-      <div class="dimension-tags">
-        <span
-          v-for="dimension in home.dimensions"
-          :key="dimension.key"
-          class="dimension-tag"
-        >
-          {{ dimension.label }}
+      <p class="hero-supporting">
+        Set your priorities, explore different areas and see how
+        liveability conditions may change across future years.
+      </p>
+
+      <div class="hero-actions">
+        <RouterLink to="/today" class="hero-button primary">
+          Explore Melbourne Today
+
+          <span aria-hidden="true">
+            →
+          </span>
+        </RouterLink>
+
+        <RouterLink to="/projection" class="hero-button secondary">
+          Explore Future Melbourne
+        </RouterLink>
+      </div>
+
+      <div class="hero-factors">
+        <div class="factor">
+          <span class="factor-icon"></span>
+
+          <div>
+            <strong>Population</strong>
+            <span>People & growth</span>
+          </div>
+        </div>
+
+        <div class="factor">
+          <span class="factor-icon"></span>
+
+          <div>
+            <strong>Housing</strong>
+            <span>Housing conditions</span>
+          </div>
+        </div>
+
+        <div class="factor">
+          <span class="factor-icon"></span>
+
+          <div>
+            <strong>Climate</strong>
+            <span>Climate & environment</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-footnote">
+        <span>
+          Greater Melbourne
         </span>
-      </div>
-    </div>
 
-    <div class="tutorial-card">
-      <div class="tutorial-header">
-        <div class="tutorial-heading">
-          <p>Quick Tutorial</p>
-          <h2>{{ home.tutorial.title }}</h2>
-        </div>
+        <span class="divider"></span>
 
-        <span class="auto-replay">AUTO REPLAY</span>
-      </div>
+        <span>
+          Current + projected conditions
+        </span>
 
-      <div class="tutorial-media">
-        <video
-          v-if="home.tutorial.media_url"
-          :src="home.tutorial.media_url"
-          autoplay
-          muted
-          loop
-          playsinline
-        />
-      </div>
+        <span class="divider"></span>
 
-      <div class="tutorial-steps">
-        <div
-          v-for="step in home.tutorial.steps"
-          :key="step"
-          class="tutorial-step"
-        >
-          {{ step }}
-        </div>
+        <span>
+          Personalised liveability
+        </span>
       </div>
     </div>
   </section>
@@ -69,219 +97,304 @@ defineProps({
 
 <style scoped>
 .hero-section {
-  width: min(calc(100% - 112px), var(--container-width));
-  margin: 0 auto;
-  padding: 95px 0 55px;
+  width: min(calc(100% - 112px),
+      var(--container-width));
 
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(420px, 0.85fr);
-  align-items: start;
-  gap: clamp(50px, 7vw, 110px);
+  margin: 0 auto;
+
+  padding: 68px 0 58px;
 }
 
 .hero-content {
-  min-width: 0;
+  width: 100%;
+  max-width: 1100px;
 }
+
+/* Eyebrow */
 
 .eyebrow {
-  margin: 0 0 24px;
-
-  color: var(--color-primary);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-}
-
-.hero-content h1 {
-  margin: 0;
-  max-width: 650px;
-
-  font-family: var(--font-display);
-  font-size: clamp(64px, 6.2vw, 96px);
-  font-weight: 700;
-  line-height: 1.02;
-  letter-spacing: -0.045em;
-}
-
-.hero-description {
-  max-width: 680px;
-  margin: 32px 0 0;
-
-  color: var(--color-text-secondary);
-  font-size: 16px;
-  line-height: 1.75;
-}
-
-.dimension-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 28px;
-}
-
-.dimension-tag {
-  padding: 7px 13px;
-
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-/* Tutorial */
-
-.tutorial-card {
-  overflow: hidden;
-
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.tutorial-header {
-  padding: 24px 26px 22px;
-
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 24px;
-}
-
-.tutorial-heading p {
-  margin: 0 0 8px;
-
-  color: var(--color-primary);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-}
-
-.tutorial-heading h2 {
-  margin: 0;
-
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.auto-replay {
-  flex-shrink: 0;
-
-  color: var(--color-primary);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.tutorial-media {
-  min-height: 360px;
-  overflow: hidden;
-
-  border-top: 1px solid var(--color-border);
-  border-bottom: 1px solid var(--color-border);
-
-  background: var(--color-surface-dark);
-
   display: flex;
   align-items: center;
-  justify-content: center;
+
+  gap: 10px;
+
+  margin: 0 0 16px;
+
+  color: var(--color-primary);
+
+  font-size: 12px;
+  font-weight: 700;
+
+  letter-spacing: 0.13em;
+
+  text-transform: uppercase;
 }
 
-.tutorial-media video {
-  width: 100%;
-  height: 100%;
-  min-height: 360px;
-  object-fit: cover;
+.eyebrow span {
+  opacity: 0.5;
 }
 
-.tutorial-steps {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+/* Main heading */
+
+.hero-content h1 {
+  max-width: 1100px;
+
+  margin: 0;
+
+  color: var(--color-text);
+
+  font-family: var(--font-display);
+
+  font-size: clamp(54px,
+      5vw,
+      76px);
+
+  font-weight: 700;
+
+  line-height: 0.98;
+
+  letter-spacing: -0.04em;
 }
 
-.tutorial-step {
-  min-width: 0;
-  padding: 20px 18px;
+.hero-content h1 span {
+  display: block;
 
-  border-right: 1px solid var(--color-border);
+  color: var(--color-primary);
+}
+
+/* Description */
+
+.hero-description {
+  max-width: 760px;
+
+  margin: 24px 0 0;
+
+  color: var(--color-text);
+
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.hero-supporting {
+  max-width: 720px;
+
+  margin: 7px 0 0;
 
   color: var(--color-text-secondary);
-  text-align: center;
+
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* Actions */
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+
+  gap: 12px;
+
+  margin-top: 24px;
+}
+
+.hero-button {
+  min-height: 48px;
+
+  padding: 0 22px;
+
+  display: inline-flex;
+
+  align-items: center;
+  justify-content: center;
+
+  gap: 16px;
+
+  border-radius: var(--radius-sm);
+
+  font-size: 13px;
+  font-weight: 700;
+
+  text-decoration: none;
+
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.hero-button:hover {
+  transform: translateY(-2px);
+}
+
+.hero-button.primary {
+  border: 1px solid var(--color-primary);
+
+  background: var(--color-primary);
+
+  color: #071721;
+}
+
+.hero-button.primary span {
+  font-size: 19px;
+}
+
+.hero-button.secondary {
+  border: 1px solid var(--color-border);
+
+  background: transparent;
+
+  color: var(--color-text);
+}
+
+.hero-button.secondary:hover {
+  border-color: var(--color-primary);
+}
+
+/* Factors */
+
+.hero-factors {
+  max-width: 780px;
+
+  margin-top: 30px;
+  padding-top: 20px;
+
+  display: grid;
+
+  grid-template-columns:
+    repeat(3, 1fr);
+
+  gap: 28px;
+
+  border-top: 1px solid var(--color-border);
+}
+
+.factor {
+  display: flex;
+  align-items: center;
+
+  gap: 12px;
+}
+
+.factor-icon {
+  width: 9px;
+  height: 9px;
+
+  flex-shrink: 0;
+
+  border-radius: 50%;
+
+  background: var(--color-primary);
+
+  box-shadow:
+    0 0 0 5px color-mix(in srgb,
+      var(--color-primary) 10%,
+      transparent);
+}
+
+.factor div {
+  display: flex;
+  flex-direction: column;
+
+  gap: 4px;
+}
+
+.factor strong {
+  color: var(--color-text);
+
+  font-size: 13px;
+}
+
+.factor div span {
+  color: var(--color-text-secondary);
+
   font-size: 12px;
-  line-height: 1.4;
 }
 
-.tutorial-step:last-child {
-  border-right: 0;
+/* Footer information */
+
+.hero-footnote {
+  display: flex;
+  flex-wrap: wrap;
+
+  align-items: center;
+
+  gap: 11px;
+
+  margin-top: 20px;
+
+  color: var(--color-text-secondary);
+
+  font-size: 12px;
 }
 
-/* Tablet */
+.divider {
+  width: 4px;
+  height: 4px;
 
-@media (max-width: 1050px) {
-  .hero-section {
-    grid-template-columns: 1fr;
-  }
+  border-radius: 50%;
 
-  .tutorial-card {
-    max-width: 720px;
-  }
+  background: var(--color-border);
 }
 
-/* Mobile */
+/* Responsive */
 
 @media (max-width: 700px) {
   .hero-section {
-    width: min(calc(100% - 40px), var(--container-width));
-    padding-top: 65px;
-    gap: 45px;
+    min-height: auto;
+
+    width: min(calc(100% - 40px),
+        var(--container-width));
+
+    padding: 52px 0 64px;
   }
 
   .hero-content h1 {
-    font-size: clamp(48px, 13vw, 68px);
+    font-size: clamp(46px,
+        12vw,
+        64px);
   }
 
   .hero-description {
-    font-size: 15px;
+    font-size: 16px;
   }
 
-  .tutorial-media,
-  .tutorial-media video {
-    min-height: 250px;
+  .hero-supporting {
+    font-size: 14px;
+  }
+
+  .hero-actions {
+    flex-direction: column;
+  }
+
+  .hero-button {
+    width: 100%;
+  }
+
+  .hero-factors {
+    grid-template-columns: 1fr;
+
+    gap: 17px;
   }
 }
 
-/* Small mobile */
-
 @media (max-width: 480px) {
-  .hero-section {
-    padding-top: 48px;
-  }
-
   .hero-content h1 {
-    font-size: clamp(42px, 13vw, 56px);
+    font-size: 44px;
   }
 
-  .tutorial-header {
-    padding: 20px;
+  .eyebrow {
+    font-size: 10px;
   }
 
-  .tutorial-steps {
-    grid-template-columns: 1fr;
+  .hero-footnote {
+    align-items: flex-start;
+    flex-direction: column;
+
+    gap: 6px;
   }
 
-  .tutorial-step {
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
-  }
-
-  .tutorial-step:last-child {
-    border-bottom: 0;
+  .hero-footnote .divider {
+    display: none;
   }
 }
 </style>

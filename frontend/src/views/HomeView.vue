@@ -6,6 +6,10 @@ import PageState from '@/components/PageState.vue'
 import HomeHero from '@/components/home/HomeHero.vue'
 import HomeStart from '@/components/home/HomeStart.vue'
 import HomeDiscovery from '@/components/home/HomeDiscovery.vue'
+import HomeTutorial from '@/components/home/HomeTutorial.vue'
+import HomeTimeline from '@/components/home/HomeTimeline.vue'
+import HomeTransparency from '@/components/home/HomeTransparency.vue'
+import HomeFinalCTA from '@/components/home/HomeFinalCTA.vue'
 
 import { getHomeContent } from '@/services/home'
 
@@ -110,6 +114,10 @@ onMounted(loadHomeContent)
         <HomeHero :home="home" />
         <HomeStart />
         <HomeDiscovery :cards="home.discovery_cards" />
+        <HomeTutorial />
+        <HomeTimeline />
+        <HomeTransparency />
+        <HomeFinalCTA />
       </main>
     </template>
   </div>
