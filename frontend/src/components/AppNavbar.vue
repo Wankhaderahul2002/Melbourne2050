@@ -4,126 +4,127 @@ defineProps({
     type: String,
     required: true,
   },
-  dataLabel: {
-    type: String,
-    default: 'OPEN DATA',
-  },
 })
 </script>
 
 <template>
   <header class="navbar">
-    <div class="brand">
-      <span class="brand-name">
-        {{ projectName }}
-      </span>
+    <div class="navbar-inner">
+      <RouterLink to="/" class="brand"> {{ projectName }} </RouterLink>
 
-      <span class="data-label">
-        {{ dataLabel }}
-      </span>
+      <nav class="nav-links" aria-label="Main navigation">
+        <RouterLink to="/"> Home </RouterLink>
+        <RouterLink to="/today"> Today </RouterLink>
+        <RouterLink to="/projection"> Future Projections </RouterLink>
+      </nav>
     </div>
-
-    <nav class="nav-links" aria-label="Main navigation">
-      <RouterLink to="/">Home</RouterLink>
-      <RouterLink to="/today">Today</RouterLink>
-      <RouterLink to="/projection">Future Projections</RouterLink>
-    </nav>
   </header>
 </template>
 
 <style scoped>
 .navbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+
   width: 100%;
-  padding: 14px 32px;
-  background: var(--color-navbar);
+
+  background: rgba(255, 255, 255, 0.96);
   border-bottom: 1px solid var(--color-border);
 
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.navbar-inner {
+  width: min(calc(100% - 64px),
+      var(--container-width));
+
+  min-height: 68px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 32px;
 }
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
+  flex-shrink: 0;
+  color: var(--color-text);
 
-.brand-name {
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
-}
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 750;
 
-.data-label {
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  padding: 5px 10px;
-
-  color: var(--color-text-secondary);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: -0.025em;
+  text-decoration: none;
 }
 
 .nav-links {
   display: flex;
-  gap: 0;
-
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
+  align-items: center;
+  gap: 4px;
 }
 
 .nav-links a {
-  min-width: 92px;
-  padding: 13px 22px;
-  border-right: 1px solid var(--color-border);
-
+  min-height: 42px;
+  padding: 0 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
-  text-align: center;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    color var(--transition-fast),
+    background var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
-.nav-links a:last-child {
-  border-right: 0;
-}
-
-.nav-links a:hover,
-.nav-links a:focus-visible {
-  color: var(--color-text);
-  background: var(--color-surface);
+.nav-links a:hover {
+  color: var(--color-primary);
+  background: var(--color-primary-subtle);
 }
 
 .nav-links a.router-link-exact-active {
-  background: var(--color-primary);
-  color: var(--color-bg);
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color:
+    color-mix(in srgb,
+      var(--color-primary) 20%,
+      var(--color-border));
 }
 
 @media (max-width: 700px) {
-  .navbar {
-    padding: 14px 20px;
-    align-items: flex-start;
+  .navbar-inner {
+    width: min(calc(100% - 40px),
+        var(--container-width));
+    min-height: 64px;
+    gap: 18px;
   }
 
   .brand {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
+    font-size: 15px;
+  }
+  .nav-links {
+    gap: 2px;
   }
 
   .nav-links a {
-    min-width: auto;
-    padding: 11px 13px;
-    font-size: 13px;
+    padding: 0 11px;
+    font-size: 12px;
   }
 }
 
-@media (max-width: 480px) {
-  .navbar {
+@media (max-width: 520px) {
+  .navbar-inner {
+    padding: 13px 0;
+    align-items: flex-start;
     flex-direction: column;
-    align-items: stretch;
+    gap: 10px;
   }
 
   .nav-links {
@@ -132,6 +133,8 @@ defineProps({
 
   .nav-links a {
     flex: 1;
+    padding: 0 7px;
+    text-align: center;
   }
 }
 </style>

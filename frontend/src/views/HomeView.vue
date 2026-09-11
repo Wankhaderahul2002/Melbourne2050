@@ -12,6 +12,7 @@ import HomeTransparency from '@/components/home/HomeTransparency.vue'
 import HomeFinalCTA from '@/components/home/HomeFinalCTA.vue'
 
 import { getHomeContent } from '@/services/home'
+import devHome from '@/data/home.dev'
 
 const home = ref(null)
 const loading = ref(true)
@@ -22,77 +23,18 @@ async function loadHomeContent() {
   error.value = null
 
   try {
+    if (import.meta.env.DEV) {
+      home.value = devHome
+      return
+    }
+
     const response = await getHomeContent()
     home.value = response.data
   } catch (err) {
     console.error('Failed to load home content:', err)
 
-    /*
-     * Development-only fallback.
-     * Production still requires the backend API.
-     */
-    if (import.meta.env.DEV) {
-      home.value = {
-        project_name: 'Melbourne Liveability',
-        data_label: 'OPEN DATA',
-        start_year: 2026,
-        end_year: 2050,
-
-        hero: {
-          title: 'Find the Melbourne area that fits your life.',
-          description:
-            'This platform helps people with different needs explore suitable places to live across Greater Melbourne. It combines population change, housing conditions, climate and environment data into an interactive map, so you can compare areas today and see how your options may change from 2026 to 2050.',
-        },
-
-        dimensions: [
-          {
-            key: 'population',
-            label: 'Population & growth',
-          },
-          {
-            key: 'housing',
-            label: 'Housing',
-          },
-          {
-            key: 'climate',
-            label: 'Climate & environment',
-          },
-        ],
-
-        tutorial: {
-          title: 'Three steps to your result',
-          media_url: '',
-          steps: [
-            'Adjust requirements',
-            'Choose a year',
-            'Select an area',
-          ],
-        },
-
-        discovery_cards: [
-          {
-            order: 1,
-            title: 'Find areas that fit you',
-            description:
-              'Set your requirements to explore Melbourne areas that match your priorities.',
-          },
-          {
-            order: 2,
-            title: 'Understand each area',
-            description:
-              'Compare population, housing and climate conditions across Melbourne.',
-          },
-          {
-            order: 3,
-            title: 'Look ahead to 2050',
-            description:
-              'Explore how Melbourne’s liveability conditions are projected to change toward 2050.',
-          },
-        ],
-      }
-    } else {
-      error.value = 'We could not load the page content. Please try again.'
-    }
+    error.value =
+      'We could not load the page content. Please try again.'
   } finally {
     loading.value = false
   }
@@ -112,12 +54,12 @@ onMounted(loadHomeContent)
 
       <main>
         <HomeHero :home="home" />
-        <HomeStart />
-        <HomeDiscovery :cards="home.discovery_cards" />
-        <HomeTutorial />
-        <HomeTimeline />
-        <HomeTransparency />
-        <HomeFinalCTA />
+        <HomeStart :home="home" />
+        <HomeDiscovery :home="home" />
+        <HomeTutorial :home="home" />
+        <HomeTimeline :home="home" />
+        <HomeTransparency :home="home" />
+        <HomeFinalCTA :home="home" />
       </main>
     </template>
   </div>
