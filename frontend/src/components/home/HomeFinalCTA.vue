@@ -1,36 +1,49 @@
+<script setup>
+import { computed } from 'vue'
+
+const props = defineProps({
+  home: {
+    type: Object,
+    required: true,
+  },
+})
+
+const cta = computed(() => {
+  return props.home?.final_cta || {}
+})
+</script>
+
 <template>
   <section class="final-cta">
-    <div class="cta-inner">
-      <div class="cta-copy">
-        <p class="eyebrow">
-          READY TO EXPLORE?
-        </p>
+    <div class="page-container">
+      <div class="cta-inner">
+        <div class="cta-copy">
+          <p class="eyebrow"> {{ cta.eyebrow }} </p>
 
-        <h2>
-          What does liveability
-          <span>
-            look like for you?
-          </span>
-        </h2>
+          <h2>
+            {{ cta.title }}
 
-        <p>
-          Set your priorities and explore Greater Melbourne
-          based on Population, Housing and Climate.
-        </p>
-      </div>
+            <span>
+              {{ cta.highlighted_title }}
+            </span>
+          </h2>
 
-      <div class="cta-actions">
-        <RouterLink to="/today" class="cta-button primary">
-          Explore Melbourne Today
+          <p class="cta-description"> {{ cta.description }} </p>
+        </div>
 
-          <span aria-hidden="true">
-            →
-          </span>
-        </RouterLink>
+        <div class="cta-actions">
+          <RouterLink :to="cta.primary_cta?.route || '/today'" class="cta-button primary">
+            {{ cta.primary_cta?.label || 'Explore Melbourne Today' }}
 
-        <RouterLink to="/projection" class="cta-button secondary">
-          Explore Future Melbourne
-        </RouterLink>
+            <span aria-hidden="true">
+              →
+            </span>
+          </RouterLink>
+
+          <RouterLink :to="cta.secondary_cta?.route || '/projection' " class="cta-button secondary">
+            {{ cta.secondary_cta?.label || 'Explore Future Melbourne' }}
+          </RouterLink>
+        </div>
       </div>
     </div>
   </section>
@@ -38,33 +51,26 @@
 
 <style scoped>
 .final-cta {
-  padding: 64px 0 72px;
+  padding: 48px 0 72px;
 
   border-top:
     1px solid var(--color-border);
 
   background:
     linear-gradient(135deg,
-      var(--color-surface),
-      color-mix(in srgb,
-        var(--color-primary) 6%,
-        var(--color-surface)));
+      var(--color-bg),
+      var(--color-primary-soft));
 }
 
 .cta-inner {
-  width: min(calc(100% - 112px),
-      var(--container-width));
-
-  margin: 0 auto;
-
-  padding: 42px 48px;
+  padding: 46px 48px;
 
   display: flex;
 
   align-items: center;
   justify-content: space-between;
 
-  gap: 50px;
+  gap: 52px;
 
   border:
     1px solid var(--color-border);
@@ -73,40 +79,46 @@
     var(--radius-lg);
 
   background:
-    var(--color-surface-dark);
+    var(--color-surface);
+
+  box-shadow:
+    var(--shadow-md);
 }
 
 /* Copy */
 
 .eyebrow {
-  margin: 0 0 12px;
+  margin: 0 0 18px;
 
   color:
     var(--color-primary);
 
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 750;
 
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
 
   text-transform: uppercase;
 }
 
 .cta-copy h2 {
-  max-width: 720px;
+  max-width: 760px;
 
   margin: 0;
 
+  color:
+    var(--color-text);
+
   font-family:
-    var(--font-display);
+    var(--font-body);
 
-  font-size: clamp(38px,
-      3.8vw,
-      54px);
+  font-size: clamp(42px, 4vw, 58px);
 
-  line-height: 1.05;
+  font-weight: 750;
 
-  letter-spacing: -0.035em;
+  line-height: 1.04;
+
+  letter-spacing: -0.04em;
 }
 
 .cta-copy h2 span {
@@ -116,23 +128,23 @@
     var(--color-primary);
 }
 
-.cta-copy>p:last-child {
+.cta-description {
   max-width: 620px;
 
-  margin: 18px 0 0;
+  margin: 20px 0 0;
 
   color:
     var(--color-text-secondary);
 
-  font-size: 13px;
+  font-size: 14px;
 
   line-height: 1.7;
 }
 
-/* Buttons */
+/* ACTIONS */
 
 .cta-actions {
-  min-width: 250px;
+  min-width: 275px;
 
   display: flex;
 
@@ -151,26 +163,26 @@
   align-items: center;
   justify-content: space-between;
 
-  gap: 18px;
+  gap: 20px;
 
   border-radius:
     var(--radius-sm);
 
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 
-  text-decoration: none;
-
   transition:
-    transform 0.2s ease,
-    border-color 0.2s ease,
-    background 0.2s ease;
+    transform var(--transition-fast),
+    background var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
 .cta-button:hover {
   transform:
-    translateY(-2px);
+    translateY(-1px);
 }
+
+/* Primary */
 
 .primary {
   border:
@@ -179,14 +191,19 @@
   background:
     var(--color-primary);
 
-  color: #071721;
+  color: #ffffff;
+}
+
+.primary:hover {
+  background:
+    var(--color-primary-hover);
 }
 
 .primary span {
   font-size: 18px;
 
   transition:
-    transform 0.2s ease;
+    transform var(--transition-fast);
 }
 
 .primary:hover span {
@@ -194,20 +211,25 @@
     translateX(3px);
 }
 
+/* Secondary */
+
 .secondary {
   border:
-    1px solid var(--color-border);
-
-  color:
-    var(--color-text);
+    1px solid var(--color-border-strong);
 
   background:
-    transparent;
+    var(--color-surface);
+
+  color:
+    var(--color-primary);
 }
 
 .secondary:hover {
   border-color:
     var(--color-primary);
+
+  background:
+    var(--color-primary-subtle);
 }
 
 /* Responsive */
@@ -217,6 +239,8 @@
     align-items: stretch;
 
     flex-direction: column;
+
+    gap: 34px;
   }
 
   .cta-actions {
@@ -226,22 +250,19 @@
 
 @media (max-width: 700px) {
   .final-cta {
-    padding: 54px 0 60px;
+    padding: 58px 0 66px;
   }
 
   .cta-inner {
-    width: min(calc(100% - 40px),
-        var(--container-width));
-
     padding: 30px 24px;
   }
 
   .cta-copy h2 {
-    font-size: 38px;
+    font-size: clamp(38px, 10vw, 50px);
   }
 
-  .cta-copy>p:last-child {
-    font-size: 12px;
+  .cta-description {
+    font-size: 13px;
   }
 }
 </style>

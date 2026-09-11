@@ -1,33 +1,75 @@
 :root {
-  --color-bg: #06111f;
-  --color-navbar: #071725;
-  --color-surface: #0b1b2b;
-  --color-surface-dark: #071420;
+  /* -------------------------------------------------------
+   * COLOURS
+   * ----------------------------------------------------- */
 
-  --color-primary: #11c7bd;
-  --color-primary-hover: #18d8cd;
+  /* Page */
+  --color-bg: #f7faf8;
+  --color-navbar: #ffffff;
 
-  --color-text: #e9eef6;
-  --color-text-secondary: #7890a5;
-  --color-muted: #718ca3;
+  /* Surfaces */
+  --color-surface: #ffffff;
+  --color-surface-dark: #f1f6f4;
+  --color-surface-soft: #edf5f2;
 
-  --color-border: #154352;
+  /* Brand */
+  --color-primary: #168579;
+  --color-primary-hover: #0f7168;
+  --color-primary-soft: #e4f1ed;
+  --color-primary-subtle: #f0f7f5;
 
-  --font-body:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  /* Text */
+  --color-text: #1b2d29;
+  --color-text-secondary: #657671;
+  --color-muted: #83918d;
 
-  --font-display:
-    Georgia,
-    "Times New Roman",
-    serif;
+  /* Borders */
+  --color-border: #d8e4df;
+  --color-border-strong: #bfd2cc;
+
+  /* Status / score colours */
+  --color-low: #b84a4a;
+  --color-medium: #d99a2b;
+  --color-high: #2f8f7b;
+  --color-recommended: #8b5cf6;
+  --color-no-data: #d9e1e8;
+
+  /* -------------------------------------------------------
+   * TYPOGRAPHY
+   * ----------------------------------------------------- */
+
+  --font-body: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --font-display: Georgia, 'Times New Roman', serif;
+
+  /* -------------------------------------------------------
+   * LAYOUT
+   * ----------------------------------------------------- */
 
   --container-width: 1440px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  /* -------------------------------------------------------
+   * BORDER RADIUS
+   * ----------------------------------------------------- */
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+
+  /* -------------------------------------------------------
+   * SHADOWS
+   * ----------------------------------------------------- */
+
+  --shadow-sm: 0 1px 3px rgba(20, 52, 45, 0.06);
+
+  --shadow-md: 0 8px 24px rgba(20, 52, 45, 0.08);
+
+  --shadow-lg: 0 18px 48px rgba(20, 52, 45, 0.1);
+
+  /* -------------------------------------------------------
+   * TRANSITIONS
+   * ----------------------------------------------------- */
+
+  --transition-fast: 160ms ease;
+  --transition-normal: 220ms ease;
 }

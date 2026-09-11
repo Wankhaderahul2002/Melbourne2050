@@ -6,35 +6,98 @@ import {
   ref,
 } from 'vue'
 
-const steps = [
-  {
-    number: '01',
-    label: 'Set priorities',
-    title: 'Tell us what matters to you.',
-    description:
-      'Choose how important Population, Housing and Climate are to your idea of liveability.',
+const props = defineProps({
+  home: {
+    type: Object,
+    required: true,
   },
-  {
-    number: '02',
-    label: 'Explore Melbourne',
-    title: 'See how areas compare.',
-    description:
-      'The map shows how Greater Melbourne areas align with your selected priorities.',
-  },
-  {
-    number: '03',
-    label: 'Understand your result',
-    title: 'Select an area and look deeper.',
-    description:
-      'Select an area to see its Liveability Score and the Population, Housing and Climate conditions behind it.',
-  },
-]
+})
 
 const activeStep = ref(0)
 
-const currentStep = computed(
-  () => steps[activeStep.value],
-)
+/* -------------------------------------------------------
+ * CONTENT
+ * ----------------------------------------------------- */
+
+const section = computed(() => { return props.home?.how_it_works || {} })
+
+const factors = computed(() => {
+  return [...(props.home?.factors || [])]
+    .sort((a, b) => a.order - b.order)
+})
+
+const steps = computed(() => {
+  return [...(section.value?.steps || [])]
+    .sort((a, b) => a.order - b.order)
+    .map((step, index) => ({
+      ...step,
+      number: String(index + 1).padStart(2, '0'),
+    }))
+})
+
+const currentStep = computed(() => { return steps.value[activeStep.value] || {} })
+
+const priorities = computed(() => {
+  return (
+    props.home?.priorities_demo ?.default_priorities || {}
+  )
+})
+
+const factorScores = computed(() => {
+  return (
+    props.home?.priorities_demo ?.example_factor_scores || {}
+  )
+})
+
+/* -------------------------------------------------------
+ * EXAMPLE RESULT
+ * ----------------------------------------------------- */
+
+const exampleScore = computed(() => {
+  let weightedTotal = 0
+  let totalWeight = 0
+
+  factors.value.forEach((factor) => {
+    const score = Number( factorScores.value[factor.key] ?? 0, )
+
+    const weight = Number( priorities.value[factor.key] ?? 0, )
+
+    weightedTotal += score * weight
+    totalWeight += weight
+  })
+
+  if (!totalWeight) {
+    return 0
+  }
+
+  return Math.round( weightedTotal / totalWeight, )
+})
+
+const scoreRingStyle = computed(() => ({
+  background: `conic-gradient(
+    var(--color-high)
+    ${exampleScore.value * 3.6}deg,
+    var(--color-border) 0deg
+  )`,
+}))
+
+/* -------------------------------------------------------
+ * DISPLAY HELPERS
+ * ----------------------------------------------------- */
+
+function priorityWidth(value) {
+  const numericValue = Number(value || 1)
+
+  return `${((numericValue - 1) / 4) * 100}%`
+}
+
+function scoreWidth(value) {
+  return `${Number(value || 0)}%`
+}
+
+/* -------------------------------------------------------
+ * AUTO TUTORIAL
+ * ----------------------------------------------------- */
 
 let timer = null
 
@@ -42,10 +105,14 @@ function startTimer() {
   clearInterval(timer)
 
   timer = setInterval(() => {
+    if (!steps.value.length) {
+      return
+    }
+
     activeStep.value =
       (activeStep.value + 1) %
-      steps.length
-  }, 3000)
+      steps.value.length
+  }, 2000)
 }
 
 function selectStep(index) {
@@ -64,13 +131,13 @@ onUnmounted(() => {
 
 <template>
   <section class="tutorial-section">
-    <div class="tutorial-inner">
+    <div class="page-container">
 
       <!-- Heading -->
       <div class="tutorial-heading">
         <div>
           <p class="eyebrow">
-            HOW IT WORKS
+            {{ section.eyebrow }}
           </p>
 
           <h2>
@@ -82,9 +149,7 @@ onUnmounted(() => {
         </div>
 
         <p class="heading-description">
-          You do not need to understand the data or scoring
-          before you begin. The experience is designed around
-          three simple steps.
+          {{ section.description }}
         </p>
       </div>
 
@@ -102,12 +167,12 @@ onUnmounted(() => {
             </span>
 
             <span class="step-label">
-              {{ step.label }}
+              {{ step.title }}
             </span>
           </button>
         </div>
 
-        <!-- Demo -->
+        <!-- Main content -->
         <div class="tutorial-demo">
 
           <!-- Explanation -->
@@ -141,7 +206,7 @@ onUnmounted(() => {
                 <div class="visual-header">
                   <div>
                     <span>
-                      YOUR REQUIREMENTS
+                      YOUR PRIORITIES
                     </span>
 
                     <strong>
@@ -150,58 +215,37 @@ onUnmounted(() => {
                   </div>
 
                   <span class="visual-badge">
-                    PRIORITIES
+                    1–5
                   </span>
                 </div>
 
-                <div class="mini-slider">
-                  <div>
-                    <span>Population</span>
-                    <strong>3 / 5</strong>
-                  </div>
+                <div class="mini-priorities">
+                  <div v-for="factor in factors" :key="factor.key" class="mini-slider">
+                    <div class="mini-slider-heading">
+                      <span> {{ factor.label  }}
+                      </span>
+                      <strong> {{ priorities[ factor.key ] }} / 5 </strong>
+                    </div>
 
-                  <div class="slider-track">
-                    <span style="width: 60%"></span>
+                    <div class="slider-track">
+                      <span :style="{
+                        width: priorityWidth( priorities[ factor.key ], ), }"></span>
 
-                    <i style="left: 60%"></i>
-                  </div>
-                </div>
-
-                <div class="mini-slider">
-                  <div>
-                    <span>Housing</span>
-                    <strong>5 / 5</strong>
-                  </div>
-
-                  <div class="slider-track">
-                    <span style="width: 100%"></span>
-
-                    <i style="left: 100%"></i>
-                  </div>
-                </div>
-
-                <div class="mini-slider">
-                  <div>
-                    <span>Climate</span>
-                    <strong>2 / 5</strong>
-                  </div>
-
-                  <div class="slider-track">
-                    <span style="width: 40%"></span>
-
-                    <i style="left: 40%"></i>
+                      <i :style="{ left: priorityWidth( priorities[ factor.key ], ), }"></i>
+                    </div>
                   </div>
                 </div>
 
                 <p class="visual-note">
-                  Your priority levels control how strongly
-                  each factor contributes to your overall
-                  Liveability Score.
+                  Your priorities control how
+                  strongly each factor contributes
+                  to your personalised Liveability
+                  Score.
                 </p>
               </div>
 
               <!-- STEP 2 -->
-              <div v-else-if="activeStep === 1" key="map" class="visual-card map-visual">
+              <div v-else-if="activeStep === 1" key="map" class="visual-card">
                 <div class="visual-header">
                   <div>
                     <span>
@@ -209,13 +253,20 @@ onUnmounted(() => {
                     </span>
 
                     <strong>
-                      Liveability map
+                      Explore areas
                     </strong>
                   </div>
 
                   <span class="visual-badge">
                     2026
                   </span>
+                </div>
+
+                <div class="map-toolbar">
+                  <div class="map-search">
+                    Search an area
+                  </div>
+                  <span> Top 5 </span>
                 </div>
 
                 <div class="mini-map">
@@ -230,12 +281,17 @@ onUnmounted(() => {
                   <div class="map-shape shape-five"></div>
 
                   <div class="map-hover">
-                    <span>
-                      Brunswick East
-                    </span>
+                    <div>
+                      <span>
+                        Brunswick East
+                      </span>
+                      <small>
+                        Selected area
+                      </small>
+                    </div>
 
                     <strong>
-                      76
+                      {{ exampleScore }}
                     </strong>
                   </div>
                 </div>
@@ -264,28 +320,28 @@ onUnmounted(() => {
               </div>
 
               <!-- STEP 3 -->
-              <div v-else key="result" class="visual-card result-visual">
+              <div v-else key="result" class="visual-card">
                 <div class="visual-header">
                   <div>
                     <span>
-                      PERSONAL FIT
+                      SELECTED AREA
                     </span>
 
                     <strong>
-                      Liveability Score
+                      Understand the result
                     </strong>
                   </div>
 
                   <span class="visual-badge">
-                    SELECTED AREA
+                    2026
                   </span>
                 </div>
 
                 <div class="selected-result">
-                  <div class="mini-score-ring">
+                  <div class="mini-score-ring" :style="scoreRingStyle">
                     <div>
                       <strong>
-                        76
+                        {{ exampleScore }}
                       </strong>
 
                       <span>
@@ -294,69 +350,44 @@ onUnmounted(() => {
                     </div>
                   </div>
 
-                  <div>
+                  <div class="selected-area-copy">
+                    <span>
+                      LIVEABILITY SCORE
+                    </span>
+
                     <h4>
                       Brunswick East
                     </h4>
 
-                    <span class="high-label">
+                    <strong>
                       HIGH
-                    </span>
+                    </strong>
                   </div>
                 </div>
 
-                <div class="result-factor">
-                  <div>
-                    <span>
-                      Population condition
-                    </span>
+                <div class="result-factors">
+                  <div v-for="factor in factors" :key="factor.key" class="result-factor">
+                    <div>
+                      <span>
+                        {{ factor.label }}
+                      </span>
 
-                    <strong>
-                      72
-                    </strong>
-                  </div>
+                      <strong>
+                        {{ factorScores[ factor.key ] }}
+                      </strong>
+                    </div>
 
-                  <div class="result-track">
-                    <span style="width: 72%"></span>
-                  </div>
-                </div>
-
-                <div class="result-factor">
-                  <div>
-                    <span>
-                      Housing condition
-                    </span>
-
-                    <strong>
-                      61
-                    </strong>
-                  </div>
-
-                  <div class="result-track">
-                    <span style="width: 61%"></span>
-                  </div>
-                </div>
-
-                <div class="result-factor">
-                  <div>
-                    <span>
-                      Climate condition
-                    </span>
-
-                    <strong>
-                      84
-                    </strong>
-                  </div>
-
-                  <div class="result-track">
-                    <span style="width: 84%"></span>
+                    <div class="result-track">
+                      <span :style="{ width: scoreWidth( factorScores[ factor.key ], ), }"></span>
+                    </div>
                   </div>
                 </div>
 
                 <p class="visual-note">
-                  The overall score helps compare areas,
-                  while the factor scores show what sits
-                  behind the result.
+                  The overall score shows your
+                  personalised result, while the
+                  six factor scores show what sits
+                  behind it.
                 </p>
               </div>
 
@@ -370,17 +401,13 @@ onUnmounted(() => {
 
 <style scoped>
 .tutorial-section {
-  padding: 68px 0 74px;
+  padding: 78px 0 82px;
 
   border-top:
     1px solid var(--color-border);
-}
 
-.tutorial-inner {
-  width: min(calc(100% - 112px),
-      var(--container-width));
-
-  margin: 0 auto;
+  background:
+    var(--color-bg);
 }
 
 /* -------------------------------- */
@@ -391,46 +418,51 @@ onUnmounted(() => {
   display: grid;
 
   grid-template-columns:
-    minmax(0, 1fr) minmax(300px, 0.62fr);
+    minmax(0, 1fr) minmax(360px, 0.72fr);
 
-  gap: clamp(45px,
+  gap: clamp(50px,
       7vw,
-      100px);
+      110px);
 
   align-items: end;
 
-  margin-bottom: 36px;
+  margin-bottom: 46px;
 }
 
 .eyebrow {
-  margin: 0 0 12px;
+  margin: 0 0 22px;
 
   color:
     var(--color-primary);
 
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 750;
 
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
 
   text-transform: uppercase;
 }
 
 .tutorial-heading h2 {
-  max-width: 800px;
+  max-width: 820px;
 
   margin: 0;
 
+  color:
+    var(--color-text);
+
   font-family:
-    var(--font-display);
+    var(--font-body);
 
-  font-size: clamp(38px,
-      3.6vw,
-      52px);
+  font-size: clamp(44px,
+      4vw,
+      62px);
 
-  line-height: 1.05;
+  font-weight: 750;
 
-  letter-spacing: -0.035em;
+  line-height: 1.03;
+
+  letter-spacing: -0.04em;
 }
 
 .tutorial-heading h2 span {
@@ -441,12 +473,12 @@ onUnmounted(() => {
 }
 
 .heading-description {
-  margin: 0;
+  margin: 0 0 4px;
 
   color:
     var(--color-text-secondary);
 
-  font-size: 14px;
+  font-size: 15px;
 
   line-height: 1.7;
 }
@@ -462,13 +494,13 @@ onUnmounted(() => {
     1px solid var(--color-border);
 
   border-radius:
-    var(--radius-lg);
+    var(--radius-md);
 
   background:
     var(--color-surface);
 
   box-shadow:
-    0 24px 55px rgba(0, 0, 0, 0.16);
+    var(--shadow-md);
 }
 
 /* -------------------------------- */
@@ -486,12 +518,11 @@ onUnmounted(() => {
 }
 
 .step-button {
-  min-height: 58px;
+  min-height: 60px;
 
   padding: 0 22px;
 
   display: flex;
-
   align-items: center;
 
   gap: 12px;
@@ -502,18 +533,16 @@ onUnmounted(() => {
     1px solid var(--color-border);
 
   background:
-    transparent;
+    var(--color-surface);
 
   color:
     var(--color-text-secondary);
 
-  cursor: pointer;
-
   text-align: left;
 
   transition:
-    background 0.2s ease,
-    color 0.2s ease;
+    background var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .step-button:last-child {
@@ -522,19 +551,15 @@ onUnmounted(() => {
 
 .step-button:hover {
   background:
-    color-mix(in srgb,
-      var(--color-primary) 4%,
-      transparent);
+    var(--color-primary-subtle);
 }
 
 .step-button.active {
-  background:
-    color-mix(in srgb,
-      var(--color-primary) 8%,
-      transparent);
-
   color:
     var(--color-text);
+
+  background:
+    var(--color-primary-soft);
 }
 
 .step-number {
@@ -542,7 +567,7 @@ onUnmounted(() => {
     var(--color-primary);
 
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 750;
 }
 
 .step-label {
@@ -555,18 +580,18 @@ onUnmounted(() => {
 /* -------------------------------- */
 
 .tutorial-demo {
+  min-height: 470px;
+
   display: grid;
 
   grid-template-columns:
     minmax(280px, 0.55fr) minmax(0, 1fr);
-
-  min-height: 390px;
 }
 
 /* Explanation */
 
 .demo-copy {
-  padding: 34px;
+  padding: 38px 34px;
 
   display: flex;
 
@@ -585,7 +610,7 @@ onUnmounted(() => {
     var(--color-primary);
 
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 750;
 
   letter-spacing: 0.12em;
 }
@@ -595,12 +620,18 @@ onUnmounted(() => {
 
   margin: 0 0 14px;
 
+  color:
+    var(--color-text);
+
   font-family:
-    var(--font-display);
+    var(--font-body);
 
   font-size: 30px;
+  font-weight: 750;
 
   line-height: 1.12;
+
+  letter-spacing: -0.025em;
 }
 
 .demo-copy p {
@@ -611,17 +642,17 @@ onUnmounted(() => {
   color:
     var(--color-text-secondary);
 
-  font-size: 12px;
+  font-size: 13px;
 
   line-height: 1.7;
 }
 
 .demo-progress {
+  margin-top: 26px;
+
   display: flex;
 
   gap: 6px;
-
-  margin-top: 26px;
 }
 
 .demo-progress span {
@@ -634,8 +665,8 @@ onUnmounted(() => {
     var(--color-border);
 
   transition:
-    width 0.3s ease,
-    background 0.3s ease;
+    width var(--transition-normal),
+    background var(--transition-normal);
 }
 
 .demo-progress span.active {
@@ -650,7 +681,7 @@ onUnmounted(() => {
 /* -------------------------------- */
 
 .demo-visual {
-  padding: 30px;
+  padding: 34px;
 
   display: flex;
 
@@ -658,14 +689,14 @@ onUnmounted(() => {
   justify-content: center;
 
   background:
-    var(--color-surface-dark);
+    var(--color-surface-soft);
 }
 
 .visual-card {
   width: min(100%,
-      540px);
+      570px);
 
-  padding: 22px;
+  padding: 24px;
 
   border:
     1px solid var(--color-border);
@@ -677,18 +708,18 @@ onUnmounted(() => {
     var(--color-surface);
 
   box-shadow:
-    0 16px 38px rgba(0, 0, 0, 0.2);
+    var(--shadow-lg);
 }
 
 .visual-header {
+  margin-bottom: 22px;
+
   display: flex;
 
-  justify-content: space-between;
   align-items: flex-start;
+  justify-content: space-between;
 
   gap: 20px;
-
-  margin-bottom: 22px;
 }
 
 .visual-header>div {
@@ -704,23 +735,26 @@ onUnmounted(() => {
     var(--color-primary);
 
   font-size: 9px;
-  font-weight: 700;
+  font-weight: 750;
 
-  letter-spacing: 0.09em;
+  letter-spacing: 0.11em;
+
+  text-transform: uppercase;
 }
 
 .visual-header strong {
-  font-family:
-    var(--font-display);
+  color:
+    var(--color-text);
 
   font-size: 20px;
+  font-weight: 750;
 }
 
 .visual-badge {
-  padding: 5px 7px;
+  padding: 5px 8px;
 
   border:
-    1px solid var(--color-border);
+    1px solid var(--color-border-strong);
 
   border-radius:
     var(--radius-sm);
@@ -732,24 +766,31 @@ onUnmounted(() => {
 /* PRIORITY VISUAL                  */
 /* -------------------------------- */
 
-.mini-slider {
-  margin-bottom: 18px;
+.mini-priorities {
+  display: grid;
+
+  grid-template-columns:
+    repeat(2, 1fr);
+
+  gap: 18px 22px;
 }
 
-.mini-slider>div:first-child {
+.mini-slider-heading {
+  margin-bottom: 8px;
+
   display: flex;
 
   justify-content: space-between;
 
-  margin-bottom: 8px;
+  gap: 12px;
 
   color:
     var(--color-text-secondary);
 
-  font-size: 11px;
+  font-size: 10px;
 }
 
-.mini-slider strong {
+.mini-slider-heading strong {
   color:
     var(--color-primary);
 }
@@ -761,7 +802,7 @@ onUnmounted(() => {
 
   border-radius: 999px;
 
-  background: #162b3b;
+  background: var(--color-border);
 }
 
 .slider-track>span {
@@ -776,39 +817,90 @@ onUnmounted(() => {
 }
 
 .slider-track i {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
 
   position: absolute;
 
   top: 50%;
 
-  border:
-    3px solid var(--color-surface);
+  border: 2px solid #ffffff;
 
   border-radius: 50%;
 
   background:
     var(--color-primary);
 
+  box-shadow: 0 0 0 1px var(--color-primary);
+
   transform:
     translate(-50%, -50%);
 }
 
 .visual-note {
-  margin: 20px 0 0;
+  margin: 22px 0 0;
 
   color:
     var(--color-text-secondary);
 
   font-size: 10px;
 
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 /* -------------------------------- */
 /* MAP VISUAL                       */
 /* -------------------------------- */
+
+.map-toolbar {
+  margin-bottom: 12px;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 10px;
+}
+
+.map-search {
+  min-height: 30px;
+
+  padding: 0 12px;
+
+  display: flex;
+
+  align-items: center;
+
+  flex: 1;
+
+  border:
+    1px solid var(--color-border);
+
+  border-radius:
+    var(--radius-sm);
+
+  color:
+    var(--color-muted);
+
+  font-size: 9px;
+}
+
+.map-toolbar>span {
+  padding: 7px 10px;
+
+  border:
+    1px solid var(--color-border);
+
+  border-radius:
+    var(--radius-sm);
+
+  color:
+    var(--color-primary);
+
+  font-size: 9px;
+  font-weight: 700;
+}
 
 .mini-map {
   height: 230px;
@@ -817,22 +909,19 @@ onUnmounted(() => {
 
   overflow: hidden;
 
-  border:
-    1px solid var(--color-border);
-
   border-radius:
     var(--radius-sm);
 
-  background: #071721;
+  background: #dfe9e5;
 }
 
 .map-shape {
   position: absolute;
 
-  opacity: 0.85;
+  opacity: 0.92;
 
   border:
-    1px solid rgba(255, 255, 255, 0.25);
+    2px solid rgba(255, 255, 255, 0.8);
 }
 
 .shape-one {
@@ -842,7 +931,7 @@ onUnmounted(() => {
   left: 5%;
   top: 7%;
 
-  background: #2f8f7b;
+  background: var(--color-high);
 
   clip-path:
     polygon(0 10%,
@@ -858,7 +947,7 @@ onUnmounted(() => {
   left: 37%;
   top: 4%;
 
-  background: #d99a2b;
+  background: var(--color-medium);
 
   clip-path:
     polygon(10% 0,
@@ -874,7 +963,7 @@ onUnmounted(() => {
   right: 2%;
   top: 15%;
 
-  background: #8b5cf6;
+  background: var(--color-recommended);
 
   clip-path:
     polygon(15% 0,
@@ -890,7 +979,7 @@ onUnmounted(() => {
   left: 10%;
   bottom: 2%;
 
-  background: #b84a4a;
+  background: var(--color-low);
 
   clip-path:
     polygon(5% 0,
@@ -906,7 +995,7 @@ onUnmounted(() => {
   right: 8%;
   bottom: 0;
 
-  background: #2f8f7b;
+  background: var(--color-high);
 
   clip-path:
     polygon(15% 0,
@@ -916,17 +1005,14 @@ onUnmounted(() => {
 }
 
 .map-hover {
+  min-width: 175px;
+
+  padding: 10px 12px;
+
   position: absolute;
 
   left: 50%;
-  top: 48%;
-
-  transform:
-    translate(-50%, -50%);
-
-  min-width: 150px;
-
-  padding: 9px 11px;
+  top: 49%;
 
   display: flex;
 
@@ -941,28 +1027,48 @@ onUnmounted(() => {
   border-radius:
     var(--radius-sm);
 
-  background: #0b1d2b;
+  background: var(--color-surface);
+
+  box-shadow: var(--shadow-md);
+
+  transform: translate(-50%, -50%);
+}
+
+.map-hover>div {
+  display: flex;
+
+  flex-direction: column;
+
+  gap: 2px;
+}
+
+.map-hover span {
+  color: var(--color-text);
 
   font-size: 10px;
+  font-weight: 700;
+}
+
+.map-hover small {
+  color: var(--color-muted);
+
+  font-size: 8px;
 }
 
 .map-hover strong {
-  color: #2f8f7b;
-
-  font-family:
-    var(--font-display);
+  color: var(--color-primary);
 
   font-size: 18px;
 }
 
 .mini-legend {
+  margin-top: 12px;
+
   display: flex;
 
   flex-wrap: wrap;
 
   gap: 13px;
-
-  margin-top: 12px;
 
   color:
     var(--color-text-secondary);
@@ -986,19 +1092,19 @@ onUnmounted(() => {
 }
 
 .low {
-  background: #b84a4a;
+  background: var(--color-low);
 }
 
 .medium {
-  background: #d99a2b;
+  background: var(--color-medium);
 }
 
 .high {
-  background: #2f8f7b;
+  background: var(--color-high);
 }
 
 .recommended {
-  background: #8b5cf6;
+  background: var(--color-recommended);
 }
 
 /* -------------------------------- */
@@ -1006,28 +1112,24 @@ onUnmounted(() => {
 /* -------------------------------- */
 
 .selected-result {
+  margin-bottom: 20px;
+
   display: flex;
 
   align-items: center;
 
   gap: 18px;
-
-  margin-bottom: 22px;
 }
 
 .mini-score-ring {
-  width: 74px;
-  height: 74px;
+  width: 78px;
+  height: 78px;
 
   padding: 6px;
 
   flex-shrink: 0;
 
   border-radius: 50%;
-
-  background:
-    conic-gradient(#2f8f7b 273deg,
-      #162b3b 0deg);
 }
 
 .mini-score-ring>div {
@@ -1048,8 +1150,7 @@ onUnmounted(() => {
 }
 
 .mini-score-ring strong {
-  font-family:
-    var(--font-display);
+  color: var(--color-text);
 
   font-size: 24px;
 }
@@ -1061,37 +1162,51 @@ onUnmounted(() => {
   font-size: 9px;
 }
 
-.selected-result h4 {
-  margin: 0 0 7px;
+.selected-area-copy>span {
+  color: var(--color-muted);
 
-  font-family:
-    var(--font-display);
+  font-size: 8px;
+  font-weight: 700;
+
+  letter-spacing: 0.08em;
+}
+
+.selected-area-copy h4 {
+  margin: 4px 0;
+
+  color: var(--color-text);
 
   font-size: 20px;
+  font-weight: 750;
 }
 
-.high-label {
-  color: #2f8f7b;
+.selected-area-copy>strong {
+  color: var(--color-high);
 
   font-size: 9px;
-  font-weight: 700;
 }
 
-.result-factor {
-  margin-bottom: 12px;
+.result-factors {
+  display: grid;
+
+  grid-template-columns: repeat(2, 1fr);
+
+  gap: 14px 20px;
 }
 
 .result-factor>div:first-child {
+  margin-bottom: 6px;
+
   display: flex;
 
   justify-content: space-between;
 
-  margin-bottom: 6px;
+  gap: 10px;
 
   color:
     var(--color-text-secondary);
 
-  font-size: 10px;
+  font-size: 9px;
 }
 
 .result-factor strong {
@@ -1106,7 +1221,7 @@ onUnmounted(() => {
 
   border-radius: 999px;
 
-  background: #162b3b;
+  background: var(--color-border);
 }
 
 .result-track span {
@@ -1157,7 +1272,7 @@ onUnmounted(() => {
   }
 
   .tutorial-heading {
-    gap: 22px;
+    gap: 24px;
   }
 
   .demo-copy {
@@ -1170,20 +1285,19 @@ onUnmounted(() => {
 
 @media (max-width: 700px) {
   .tutorial-section {
-    padding: 60px 0 68px;
+    padding: 62px 0 68px;
   }
 
-  .tutorial-inner {
-    width: min(calc(100% - 40px),
-        var(--container-width));
+  .tutorial-heading {
+    margin-bottom: 36px;
   }
 
   .tutorial-heading h2 {
-    font-size: 38px;
+    font-size: clamp(39px, 10vw, 52px);
   }
 
   .heading-description {
-    font-size: 13px;
+    font-size: 14px;
   }
 
   .step-navigation {
@@ -1204,6 +1318,18 @@ onUnmounted(() => {
   .demo-copy,
   .demo-visual {
     padding: 24px 22px;
+  }
+}
+
+@media (max-width: 520px) {
+
+  .mini-priorities,
+  .result-factors {
+    grid-template-columns: 1fr;
+  }
+
+  .visual-card {
+    padding: 20px;
   }
 }
 

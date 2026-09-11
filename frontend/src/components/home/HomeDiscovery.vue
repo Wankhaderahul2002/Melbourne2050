@@ -3,161 +3,205 @@ import {
   computed,
   onMounted,
   onUnmounted,
+  reactive,
   ref,
 } from 'vue'
 
-import {
-  calculateLiveabilityScore,
-} from '@/utils/liveabilityScore'
-
-defineProps({
-  cards: {
-    type: Array,
+const props = defineProps({
+  home: {
+    type: Object,
     required: true,
   },
 })
 
-const scenarios = [
-  {
-    label: 'Balanced priorities',
+const isDemoRunning = ref(true)
+const activeFactorKey = ref(null)
+const autoFactorIndex = ref(0)
 
-    population: 3,
-    housing: 3,
-    climate: 3,
+const priorities = reactive({})
 
-    title: 'Start with equal importance',
+const demo = computed(() => {
+  return props.home?.priorities_demo || {}
+})
 
-    description:
-      'Population, Housing and Climate contribute equally to the Liveability Score.',
-  },
+const tutorial = computed(() => {
+  return demo.value?.tutorial || {}
+})
 
-  {
-    label: 'Housing matters most',
+const result = computed(() => {
+  return demo.value?.result || {}
+})
 
-    population: 2,
-    housing: 5,
-    climate: 2,
+const factors = computed(() => {
+  return [...(props.home?.factors || [])]
+    .sort((a, b) => a.order - b.order)
+})
 
-    title: 'Now Housing matters more',
+const factorScores = computed(() => {
+  return demo.value?.example_factor_scores || {}
+})
 
-    description:
-      'The Housing condition now has a stronger influence on the overall result.',
-  },
+const defaultPriorities = computed(() => {
+  return demo.value?.default_priorities || {}
+})
 
-  {
-    label: 'Climate matters most',
+const minPriority = computed(() => {
+  return tutorial.value?.min_priority ?? 1
+})
 
-    population: 2,
-    housing: 2,
-    climate: 5,
+const maxPriority = computed(() => {
+  return tutorial.value?.max_priority ?? 5
+})
 
-    title: 'Now Climate matters more',
+const demoInterval = computed(() => {
+  return tutorial.value?.demo_interval_ms ?? 2000
+})
 
-    description:
-      'The underlying suburb data has not changed. Only your priorities have changed.',
-  },
-]
-
-const activeScenarioIndex = ref(0)
-
-const factorScores = {
-  population: 72,
-  housing: 61,
-  climate: 84,
+function initialisePriorities() {
+  factors.value.forEach((factor) => {
+    priorities[factor.key] = Number(defaultPriorities.value[factor.key] ?? 3)
+  })
 }
 
-const activeScenario = computed(
-  () =>
-    scenarios[
-    activeScenarioIndex.value
-    ],
-)
+const demoScore = computed(() => {
+  let weightedTotal = 0
+  let totalWeight = 0
 
-const demoScore = computed(() =>
-  calculateLiveabilityScore(
-    factorScores,
-    {
-      population:
-        activeScenario.value.population,
+  factors.value.forEach((factor) => {
+    const score = Number(factorScores.value[factor.key] ?? 0)
 
-      housing:
-        activeScenario.value.housing,
+    const weight = Number(priorities[factor.key] ?? 0)
 
-      climate:
-        activeScenario.value.climate,
-    },
-  ),
-)
+    weightedTotal += score * weight
+    totalWeight += weight
+  })
 
-const scoreCategory = computed(() => {
-  const score = demoScore.value
-
-  if (score >= 85) {
-    return {
-      label: 'Recommended',
-      color: '#8b5cf6',
-    }
+  if (totalWeight === 0) {
+    return 0
   }
 
-  if (score >= 65) {
-    return {
-      label: 'High',
-      color: '#2f8f7b',
-    }
-  }
-
-  if (score >= 40) {
-    return {
-      label: 'Medium',
-      color: '#d99a2b',
-    }
-  }
-
-  return {
-    label: 'Low',
-    color: '#b84a4a',
-  }
+  return Math.round(weightedTotal / totalWeight)
 })
 
 const scoreRingStyle = computed(() => ({
   background: `conic-gradient(
-    ${scoreCategory.value.color}
+    var(--color-primary)
     ${demoScore.value * 3.6}deg,
-    #162b3b 0deg
+    var(--color-border) 0deg
   )`,
 }))
 
-function priorityWidth(value) {
-  return `${(value / 5) * 100}%`
+function priorityLabel(value) {
+  const labels = {
+    1: 'Very low',
+    2: 'Low',
+    3: 'Moderate',
+    4: 'High',
+    5: 'Very high',
+  }
+
+  return labels[value] || ''
+}
+
+function priorityTrackStyle(value) {
+  const min = minPriority.value
+  const max = maxPriority.value
+
+  const percent = ((Number(value) - min) / (max - min)) * 100
+
+  return {
+    background: `
+      linear-gradient(
+        to right,
+        var(--color-primary) 0%,
+        var(--color-primary) ${percent}%,
+        #dfe7e4 ${percent}%,
+        #dfe7e4 100%
+      )
+    `,
+  }
 }
 
 let animationTimer = null
 
+function clearDemoTimer() {
+  if (animationTimer) {
+    clearInterval(animationTimer)
+    animationTimer = null
+  }
+}
+
+function resetToDefaults() {
+  factors.value.forEach((factor) => {
+    priorities[factor.key] = Number(defaultPriorities.value[factor.key] ?? 3)
+  })
+}
+
+function runAutoStep() {
+  if (!factors.value.length) {
+    return
+  }
+
+  resetToDefaults()
+
+  const factor = factors.value[autoFactorIndex.value]
+
+  activeFactorKey.value = factor.key
+
+  priorities[factor.key] = maxPriority.value
+
+  autoFactorIndex.value =(autoFactorIndex.value + 1) % factors.value.length
+}
+
+function startDemo() {
+  clearDemoTimer()
+
+  isDemoRunning.value = true
+
+  animationTimer = setInterval(
+    runAutoStep,
+    demoInterval.value,
+  )
+}
+
+function pauseDemo() {
+  isDemoRunning.value = false
+  clearDemoTimer()
+}
+
+function toggleDemo() {
+  if (isDemoRunning.value) {
+    pauseDemo()
+    return
+  }
+
+  startDemo()
+}
+
+function handleManualChange(factorKey) {
+  activeFactorKey.value = factorKey
+  pauseDemo()
+}
+
 onMounted(() => {
-  animationTimer = setInterval(() => {
-    activeScenarioIndex.value =
-      (
-        activeScenarioIndex.value + 1
-      ) % scenarios.length
-  }, 2000)
+  initialisePriorities()
+  startDemo()
 })
 
 onUnmounted(() => {
-  if (animationTimer) {
-    clearInterval(animationTimer)
-  }
+  clearDemoTimer()
 })
 </script>
 
 <template>
   <section class="personalisation-section">
-    <div class="personalisation-inner">
+    <div class="page-container">
 
       <!-- Heading -->
-      <div class="section-heading">
+      <div class="discovery-heading">
         <div>
           <p class="eyebrow">
-            YOUR PRIORITIES
+            {{ demo.eyebrow }}
           </p>
 
           <h2>
@@ -168,22 +212,12 @@ onUnmounted(() => {
           </h2>
         </div>
 
-        <div class="heading-copy">
-          <p>
-            Two people can look at the same suburb
-            and value it differently.
-          </p>
-
-          <p>
-            Melbourne Liveability keeps the area's
-            underlying conditions fixed, while changing
-            how strongly each factor contributes based
-            on what matters to you.
-          </p>
-        </div>
+        <p class="heading-description">
+          {{ demo.description }}
+        </p>
       </div>
 
-      <!-- Animated demo -->
+      <!-- Interactive tutorial -->
       <div class="demo-shell">
 
         <!-- LEFT -->
@@ -191,303 +225,114 @@ onUnmounted(() => {
           <div class="panel-heading">
             <div>
               <p class="panel-eyebrow">
-                WATCH HOW IT WORKS
+                {{ tutorial.eyebrow }}
               </p>
 
               <h3>
-                Your priorities change.
+                {{ tutorial.title }}
               </h3>
             </div>
 
-            <span class="animation-label">
-              AUTO DEMO
+            <button type="button" class="demo-control" @click="toggleDemo">
+              {{ isDemoRunning ? 'Pause demo' : 'Resume demo' }}
+            </button>
+          </div>
+
+          <div class="tutorial-message">
+            <strong>
+              Try it:
+            </strong>
+
+            <span>
+              {{ tutorial.instruction }}
             </span>
           </div>
 
-          <div class="scenario-message">
-            <span class="scenario-number">
-              0{{ activeScenarioIndex + 1 }}
-            </span>
+          <!-- Six factors -->
 
-            <div>
-              <strong>
-                {{ activeScenario.title }}
-              </strong>
+          <div class="priority-list">
+            <div v-for="factor in factors" :key="factor.key" class="priority-row" :class="{ active: activeFactorKey === factor.key, }">
+              <div class="priority-header">
+                <div>
+                  <strong>
+                    {{ factor.label }}
+                  </strong>
 
-              <p>
-                {{ activeScenario.description }}
-              </p>
-            </div>
-          </div>
+                  <span>
+                    {{ factor.short_description }}
+                  </span>
+                </div>
 
-          <!-- Population -->
-          <div class="priority-row">
-            <div class="priority-header">
-              <div>
-                <strong>
-                  Population
-                </strong>
+                <b>
+                  {{ priorities[factor.key] }} / {{ maxPriority }}
 
-                <span>
-                  Population conditions and growth pressure
-                </span>
+                  <span>
+                    ·{{ priorityLabel(priorities[factor.key],) }}
+                  </span>
+                </b>
               </div>
 
-              <b>
-                {{ activeScenario.population }} / 5
-              </b>
-            </div>
-
-            <div class="priority-track">
-              <span class="priority-fill" :style="{
-                width: priorityWidth(
-                  activeScenario.population
-                ),
-              }"></span>
-
-              <span class="priority-point" :style="{
-                left: priorityWidth(
-                  activeScenario.population
-                ),
-              }"></span>
+              <input v-model.number="priorities[factor.key]
+                " class="priority-slider" type="range" :min="minPriority" :max="maxPriority" step="1" :aria-label="`${factor.label} priority`
+                  " :style="priorityTrackStyle(priorities[factor.key],)
+                    " @input="handleManualChange(factor.key,) " />
             </div>
           </div>
 
-          <!-- Housing -->
-          <div class="priority-row">
-            <div class="priority-header">
-              <div>
-                <strong>
-                  Housing
-                </strong>
-
-                <span>
-                  Housing conditions across the area
-                </span>
-              </div>
-
-              <b>
-                {{ activeScenario.housing }} / 5
-              </b>
-            </div>
-
-            <div class="priority-track">
-              <span class="priority-fill" :style="{
-                width: priorityWidth(
-                  activeScenario.housing
-                ),
-              }"></span>
-
-              <span class="priority-point" :style="{
-                left: priorityWidth(
-                  activeScenario.housing
-                ),
-              }"></span>
-            </div>
-          </div>
-
-          <!-- Climate -->
-          <div class="priority-row">
-            <div class="priority-header">
-              <div>
-                <strong>
-                  Climate
-                </strong>
-
-                <span>
-                  Climate and environmental conditions
-                </span>
-              </div>
-
-              <b>
-                {{ activeScenario.climate }} / 5
-              </b>
-            </div>
-
-            <div class="priority-track">
-              <span class="priority-fill" :style="{
-                width: priorityWidth(
-                  activeScenario.climate
-                ),
-              }"></span>
-
-              <span class="priority-point" :style="{
-                left: priorityWidth(
-                  activeScenario.climate
-                ),
-              }"></span>
-            </div>
-          </div>
-
-          <div class="scenario-progress">
-            <span v-for="(_, index) in scenarios" :key="index" :class="{
+          <div class="scenario-progress" aria-hidden="true">
+            <span v-for="factor in factors" :key="factor.key" :class="{
               active:
-                index === activeScenarioIndex,
+                activeFactorKey === factor.key,
             }"></span>
           </div>
         </div>
 
         <!-- RIGHT -->
-        <div class="result-panel">
-          <div class="result-heading">
-            <div>
-              <p class="panel-eyebrow">
-                WHAT CHANGES?
-              </p>
+        <aside class="result-panel">
+          <div>
+            <p class="panel-eyebrow">
+              WHAT CHANGES?
+            </p>
 
-              <h3>
-                The Liveability Score.
-              </h3>
-            </div>
-
-            <span class="example-area">
-              Example · Brunswick East
-            </span>
+            <h3>
+              {{ result.title }}
+            </h3>
+          </div>
+          <div class="example-area">
+            <span>EXAMPLE AREA</span>
+            <strong>Brunswick East</strong>
           </div>
 
-          <div class="result-score">
-            <div class="score-ring" :style="scoreRingStyle">
-              <div class="score-ring-inner">
-                <strong>
-                  {{ demoScore }}
-                </strong>
-
-                <span>
-                  / 100
-                </span>
-              </div>
-            </div>
-
-            <div class="score-information">
-              <span class="score-category" :style="{
-                color:
-                  scoreCategory.color,
-
-                borderColor:
-                  scoreCategory.color,
-              }">
-                {{ scoreCategory.label }}
-              </span>
-
-              <h4>
-                Your Liveability Score
-              </h4>
-
-              <p>
-                This score responds to the importance
-                you place on each factor.
-              </p>
-            </div>
-          </div>
-
-          <!-- Fixed suburb conditions -->
-          <div class="conditions">
-            <div class="conditions-heading">
-              <div>
-                <span>
-                  SUBURB CONDITIONS
-                </span>
-
-                <strong>
-                  These do not change
-                </strong>
-              </div>
-
-              <p>
-                These scores describe the area itself.
-                Changing your priorities does not change
-                the underlying data.
-              </p>
-            </div>
-
-            <div class="condition">
-              <div>
-                <span>
-                  Population
-                </span>
-
-                <strong>
-                  {{ factorScores.population }}
-                </strong>
-              </div>
-
-              <div class="condition-track">
-                <span :style="{
-                  width:
-                    `${factorScores.population}%`,
-                }"></span>
-              </div>
-            </div>
-
-            <div class="condition">
-              <div>
-                <span>
-                  Housing
-                </span>
-
-                <strong>
-                  {{ factorScores.housing }}
-                </strong>
-              </div>
-
-              <div class="condition-track">
-                <span :style="{
-                  width:
-                    `${factorScores.housing}%`,
-                }"></span>
-              </div>
-            </div>
-
-            <div class="condition">
-              <div>
-                <span>
-                  Climate
-                </span>
-
-                <strong>
-                  {{ factorScores.climate }}
-                </strong>
-              </div>
-
-              <div class="condition-track">
-                <span :style="{
-                  width:
-                    `${factorScores.climate}%`,
-                }"></span>
-              </div>
-            </div>
-          </div>
-
-          <div class="key-message">
-            <span aria-hidden="true">
-              i
-            </span>
-
-            <p>
+          <div class="score-ring" :style="scoreRingStyle" aria-live="polite">
+            <div class="score-ring-inner">
               <strong>
-                Same suburb. Same underlying data.
+                {{ demoScore }}
               </strong>
 
-              Different priorities can produce a
-              different overall Liveability Score.
+              <span>
+                /100
+              </span>
+            </div>
+          </div>
+
+          <div class="result-explanation">
+            <strong>
+              {{ result.explanation_title }}
+            </strong>
+
+            <p>
+              {{ result.explanation }}
             </p>
           </div>
-        </div>
-      </div>
 
-      <div class="bottom-explanation">
-        <span class="explanation-line"></span>
+          <RouterLink :to="result.cta?.route || '/today'" class="result-cta">
+            {{ result.cta?.label || 'Explore Melbourne Today' }}
 
-        <p>
-          This is why Melbourne Liveability does not
-          simply tell you which suburb is “best”.
-          <strong>
-            It helps you explore which areas better
-            align with your priorities.
-          </strong>
-        </p>
-
-        <span class="explanation-line"></span>
+            <span aria-hidden="true">
+              →
+            </span>
+          </RouterLink>
+        </aside>
       </div>
     </div>
   </section>
@@ -495,98 +340,71 @@ onUnmounted(() => {
 
 <style scoped>
 .personalisation-section {
-  padding: 72px 0 76px;
+  padding: 78px 0 82px;
 
   border-top:
     1px solid var(--color-border);
 
   background:
-    linear-gradient(180deg,
-      transparent,
-      color-mix(in srgb,
-        var(--color-surface) 35%,
-        transparent),
-      transparent);
+    var(--color-bg);
 }
 
-.personalisation-inner {
-  width: min(calc(100% - 112px),
-      var(--container-width));
-
-  margin: 0 auto;
-}
-
-/* -------------------------------- */
-/* HEADING                          */
-/* -------------------------------- */
-
-.section-heading {
+.discovery-heading {
   display: grid;
 
   grid-template-columns:
-    minmax(0, 1fr) minmax(300px, 0.68fr);
+    minmax(0, 1fr) minmax(360px, 0.72fr);
 
   align-items: end;
 
-  gap: clamp(45px,
-      7vw,
-      100px);
+  gap: clamp(50px, 7vw, 110px);
 
-  margin-bottom: 36px;
+  margin-bottom: 48px;
 }
 
 .eyebrow,
 .panel-eyebrow {
-  margin: 0 0 12px;
+  margin: 0 0 20px;
 
   color: var(--color-primary);
 
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 750;
 
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
 
   text-transform: uppercase;
 }
 
-.section-heading h2 {
-  max-width: 760px;
+.discovery-heading h2 {
+  max-width: 820px;
 
   margin: 0;
 
-  font-family:
-    var(--font-display);
+  color: var(--color-text);
+  font-family: var(--font-body);
 
-  font-size: clamp(38px,
-      3.6vw,
-      52px);
+  font-size: clamp(44px, 4vw, 62px);
 
-  line-height: 1.05;
+  font-weight: 750;
 
-  letter-spacing: -0.035em;
+  line-height: 1.03;
+
+  letter-spacing: -0.04em;
 }
 
-.section-heading h2 span {
+.discovery-heading h2 span {
   display: block;
 
   color: var(--color-primary);
 }
 
-.heading-copy {
-  display: flex;
+.heading-description {
+  margin: 0 0 4px;
 
-  flex-direction: column;
+  color: var(--color-text-secondary);
 
-  gap: 10px;
-}
-
-.heading-copy p {
-  margin: 0;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 14px;
+  font-size: 15px;
 
   line-height: 1.7;
 }
@@ -599,7 +417,7 @@ onUnmounted(() => {
   display: grid;
 
   grid-template-columns:
-    minmax(0, 1fr) minmax(350px, 0.8fr);
+    minmax(0, 1.65fr) minmax(320px, 0.95fr);
 
   overflow: hidden;
 
@@ -607,13 +425,13 @@ onUnmounted(() => {
     1px solid var(--color-border);
 
   border-radius:
-    var(--radius-lg);
+    var(--radius-md);
 
   background:
     var(--color-surface);
 
   box-shadow:
-    0 24px 55px rgba(0, 0, 0, 0.16);
+    var(--shadow-md);
 }
 
 /* -------------------------------- */
@@ -621,7 +439,7 @@ onUnmounted(() => {
 /* -------------------------------- */
 
 .priority-panel {
-  padding: 26px;
+  padding: 34px;
 
   border-right:
     1px solid var(--color-border);
@@ -630,60 +448,70 @@ onUnmounted(() => {
 .panel-heading {
   display: flex;
 
-  justify-content: space-between;
   align-items: flex-start;
+  justify-content: space-between;
 
-  gap: 20px;
+  gap: 24px;
 
-  margin-bottom: 20px;
+  margin-bottom: 22px;
 }
 
 .panel-heading .panel-eyebrow,
-.result-heading .panel-eyebrow {
-  margin-bottom: 7px;
+.result-panel .panel-eyebrow {
+  margin-bottom: 8px;
 }
 
 .panel-heading h3,
-.result-heading h3 {
+.result-panel h3 {
   margin: 0;
 
-  font-family:
-    var(--font-display);
+  color: var(--color-text);
+  font-family: var(--font-body);
 
-  font-size: 25px;
+  font-size: 26px;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 
-.animation-label {
-  padding: 5px 8px;
+.demo-control {
+  min-height: 42px;
+
+  padding: 0 18px;
+  flex-shrink: 0;
 
   border:
-    1px solid var(--color-primary);
+    1px solid var(--color-border-strong);
 
   border-radius: 999px;
 
-  color:
-    var(--color-primary);
+  color: var(--color-primary);
 
-  font-size: 9px;
-  font-weight: 700;
+  background:
+    var(--color-surface);
 
-  letter-spacing: 0.09em;
+  font-size: 12px;
+  font-weight: 600;
+
+  transition:
+    border-color var(--transition-fast),
+    background var(--transition-fast);
 }
 
-/* Scenario */
+.demo-control:hover {
+  border-color:
+    var(--color-primary);
 
-.scenario-message {
-  min-height: 78px;
+  background:
+    var(--color-primary-subtle);
+}
 
-  margin-bottom: 12px;
+/* Instruction */
 
-  padding: 14px;
+.tutorial-message {
+  margin-bottom: 18px;
 
-  display: flex;
-
-  align-items: flex-start;
-
-  gap: 14px;
+  padding: 14px 16px;
 
   border:
     1px solid var(--color-border);
@@ -692,154 +520,146 @@ onUnmounted(() => {
     var(--radius-sm);
 
   background:
-    var(--color-surface-dark);
-}
-
-.scenario-number {
-  flex-shrink: 0;
-
-  color:
-    var(--color-primary);
-
-  font-family:
-    var(--font-display);
-
-  font-size: 22px;
-}
-
-.scenario-message strong {
-  display: block;
-
-  margin-bottom: 5px;
+    var(--color-primary-soft);
 
   color:
     var(--color-text);
 
-  font-size: 12px;
-}
-
-.scenario-message p {
-  margin: 0;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 10px;
-
+  font-size: 13px;
   line-height: 1.55;
 }
 
-/* Priority bars */
+.tutorial-message strong { font-weight: 750;}
+
+.tutorial-message span {
+  color:
+    var(--color-text-secondary);
+}
+
+
+.priority-list {
+  display: flex;
+  flex-direction: column;
+}
 
 .priority-row {
-  padding: 15px 0;
+  padding: 16px 12px;
 
-  border-bottom:
-    1px solid var(--color-border);
+  border-radius:
+    var(--radius-sm);
+  transition:
+    background var(--transition-normal);
+}
+
+.priority-row.active {
+  background:
+    var(--color-primary-soft);
 }
 
 .priority-header {
+  margin-bottom: 11px;
   display: flex;
 
-  justify-content: space-between;
   align-items: flex-start;
+  justify-content: space-between;
 
-  gap: 24px;
-
-  margin-bottom: 13px;
+  gap: 22px;
 }
 
 .priority-header>div {
   display: flex;
-
   flex-direction: column;
 
-  gap: 4px;
+  gap: 3px;
 }
 
 .priority-header strong {
   color:
     var(--color-text);
 
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.priority-header span {
+.priority-header div span {
   color:
     var(--color-text-secondary);
 
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .priority-header b {
   color:
     var(--color-primary);
 
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 700;
 
   white-space: nowrap;
 }
 
-.priority-track {
-  width: 100%;
-  height: 4px;
-
-  position: relative;
-
-  border-radius: 999px;
-
-  background: #162b3b;
+.priority-header b span {
+  font-weight: 600;
 }
 
-.priority-fill {
-  height: 100%;
+.priority-slider {
+  width: 100%;
+  height: 5px;
+  margin: 0;
+  display: block;
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
 
-  position: absolute;
 
-  left: 0;
-  top: 0;
+.priority-slider::-webkit-slider-thumb {
+  width: 15px;
+  height: 15px;
 
-  border-radius: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+
+  border: 2px solid #ffffff;
+  border-radius: 50%;
 
   background:
     var(--color-primary);
 
-  transition:
-    width 0.8s ease;
+  box-shadow:
+    0 0 0 1px var(--color-primary);
+  cursor: grab;
 }
 
-.priority-point {
-  width: 14px;
-  height: 14px;
+.priority-slider::-webkit-slider-thumb:active {
+  cursor: grabbing;
+}
 
-  position: absolute;
+.priority-slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
 
-  top: 50%;
-
-  border:
-    3px solid var(--color-surface);
+  border: 2px solid #ffffff;
 
   border-radius: 50%;
 
   background:
     var(--color-primary);
 
-  transform:
-    translate(-50%, -50%);
-
   box-shadow:
     0 0 0 1px var(--color-primary);
 
-  transition:
-    left 0.8s ease;
+  cursor: grab;
 }
 
 .scenario-progress {
+  margin-top: 20px;
+
   display: flex;
 
   gap: 6px;
-
-  margin-top: 20px;
 }
 
 .scenario-progress span {
@@ -852,12 +672,12 @@ onUnmounted(() => {
     var(--color-border);
 
   transition:
-    width 0.3s ease,
-    background 0.3s ease;
+    width var(--transition-normal),
+    background var(--transition-normal);
 }
 
 .scenario-progress span.active {
-  width: 50px;
+  width: 42px;
 
   background:
     var(--color-primary);
@@ -868,57 +688,29 @@ onUnmounted(() => {
 /* -------------------------------- */
 
 .result-panel {
-  padding: 26px;
+  padding: 40px;
+
+  display: flex;
+  flex-direction: column;
+
+  justify-content: center;
 
   background:
-    var(--color-surface-dark);
-}
-
-.result-heading {
-  display: flex;
-
-  align-items: flex-start;
-  justify-content: space-between;
-
-  gap: 20px;
-
-  margin-bottom: 22px;
-}
-
-.example-area {
-  color:
-    var(--color-text-secondary);
-
-  font-size: 10px;
-}
-
-/* Score */
-
-.result-score {
-  padding-bottom: 22px;
-
-  display: flex;
-
-  align-items: center;
-
-  gap: 22px;
-
-  border-bottom:
-    1px solid var(--color-border);
+    var(--color-surface);
 }
 
 .score-ring {
-  width: 94px;
-  height: 94px;
+  width: 116px;
+  height: 116px;
 
-  padding: 7px;
+  margin: 34px 0 30px;
 
-  flex-shrink: 0;
+  padding: 9px;
 
   border-radius: 50%;
 
   transition:
-    background 0.8s ease;
+    background 0.6s ease;
 }
 
 .score-ring-inner {
@@ -935,288 +727,145 @@ onUnmounted(() => {
   border-radius: 50%;
 
   background:
-    var(--color-surface-dark);
+    var(--color-surface);
 }
 
 .score-ring-inner strong {
-  font-family:
-    var(--font-display);
+  color:
+    var(--color-text);
 
-  font-size: 30px;
+  font-size: 39px;
+  font-weight: 750;
 
   line-height: 1;
 }
 
 .score-ring-inner span {
-  margin-top: 4px;
+  margin-top: 3px;
 
   color:
     var(--color-text-secondary);
 
-  font-size: 9px;
+  font-size: 12px;
 }
 
-.score-information {
-  min-width: 0;
-
-  display: flex;
-
-  flex-direction: column;
-
-  align-items: flex-start;
+.result-explanation {
+  margin-bottom: 32px;
 }
 
-.score-category {
-  margin-bottom: 9px;
+.result-explanation strong {
+  display: block;
 
-  padding: 3px 7px;
+  margin-bottom: 6px;
 
-  border: 1px solid;
+  color:
+    var(--color-text);
 
-  border-radius: 999px;
-
-  font-size: 9px;
-  font-weight: 700;
-
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 750;
 }
 
-.score-information h4 {
-  margin: 0 0 6px;
-
-  font-family:
-    var(--font-display);
-
-  font-size: 20px;
-}
-
-.score-information p {
+.result-explanation p {
   margin: 0;
 
   color:
     var(--color-text-secondary);
 
-  font-size: 10px;
+  font-size: 13px;
 
-  line-height: 1.5;
+  line-height: 1.65;
 }
 
 /* -------------------------------- */
 /* CONDITIONS                       */
 /* -------------------------------- */
 
-.conditions {
-  padding: 20px 0;
-}
+.result-cta {
+  width: 100%;
+  min-height: 48px;
 
-.conditions-heading {
-  margin-bottom: 16px;
-}
-
-.conditions-heading>div {
-  display: flex;
-
-  justify-content: space-between;
-
-  gap: 20px;
-
-  margin-bottom: 7px;
-
-  font-size: 9px;
-  font-weight: 700;
-
-  letter-spacing: 0.08em;
-}
-
-.conditions-heading>div span {
-  color:
-    var(--color-text-secondary);
-}
-
-.conditions-heading>div strong {
-  color:
-    var(--color-primary);
-}
-
-.conditions-heading p {
-  margin: 0;
-
-  color:
-    var(--color-muted);
-
-  font-size: 10px;
-
-  line-height: 1.5;
-}
-
-.condition {
-  margin-bottom: 12px;
-}
-
-.condition:last-child {
-  margin-bottom: 0;
-}
-
-.condition>div:first-child {
-  display: flex;
-
-  justify-content: space-between;
-
-  margin-bottom: 6px;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 10px;
-}
-
-.condition>div strong {
-  color:
-    var(--color-text);
-}
-
-.condition-track {
-  height: 4px;
-
-  overflow: hidden;
-
-  border-radius: 999px;
-
-  background: #162b3b;
-}
-
-.condition-track span {
-  height: 100%;
-
-  display: block;
-
-  border-radius: inherit;
-
-  background:
-    var(--color-primary);
-}
-
-/* -------------------------------- */
-/* EXPLANATION                      */
-/* -------------------------------- */
-
-.key-message {
-  padding: 13px;
-
-  display: flex;
-
-  gap: 10px;
-
-  border:
-    1px solid var(--color-border);
-
-  border-radius:
-    var(--radius-sm);
-
-  background:
-    color-mix(in srgb,
-      var(--color-primary) 5%,
-      transparent);
-}
-
-.key-message>span {
-  width: 18px;
-  height: 18px;
-
-  flex-shrink: 0;
+  padding: 0 18px;
 
   display: flex;
 
   align-items: center;
   justify-content: center;
 
+  gap: 24px;
+
   border:
     1px solid var(--color-primary);
 
-  border-radius: 50%;
-
-  color:
-    var(--color-primary);
-
-  font-size: 9px;
-  font-weight: 700;
-}
-
-.key-message p {
-  margin: 0;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 10px;
-
-  line-height: 1.55;
-}
-
-.key-message strong {
-  color:
-    var(--color-text);
-}
-
-/* Bottom message */
-
-.bottom-explanation {
-  max-width: 900px;
-
-  margin: 32px auto 0;
-
-  display: flex;
-
-  align-items: center;
-
-  gap: 22px;
-
-  text-align: center;
-}
-
-.explanation-line {
-  height: 1px;
-
-  flex: 1;
+  border-radius:
+    var(--radius-sm);
 
   background:
-    var(--color-border);
+    var(--color-primary);
+  color: #ffffff;
+
+  font-size: 13px;
+  font-weight: 700;
+
+  transition:
+    background var(--transition-fast),
+    transform var(--transition-fast);
 }
 
-.bottom-explanation p {
-  max-width: 650px;
+.result-cta:hover {
+  background:
+    var(--color-primary-hover);
 
-  margin: 0;
-
-  color:
-    var(--color-text-secondary);
-
-  font-family:
-    var(--font-display);
-
-  font-size: 18px;
-
-  line-height: 1.5;
+  transform:
+    translateY(-1px);
 }
 
-.bottom-explanation strong {
-  color:
-    var(--color-text);
+.result-cta span {
+  font-size: 17px;
+}
+
+.example-area {
+  margin-top: 24px;
+}
+
+.example-area span {
+  display: block;
+
+  margin-bottom: 5px;
+
+  color: var(--color-primary);
+
+  font-size: 9px;
+  font-weight: 750;
+
+  letter-spacing: 0.12em;
+
+  text-transform: uppercase;
+}
+
+.example-area strong {
+  color: var(--color-text);
+
+  font-size: 14px;
+  font-weight: 700;
 }
 
 /* -------------------------------- */
 /* RESPONSIVE                       */
 /* -------------------------------- */
 
-@media (max-width: 950px) {
+@media (max-width: 1000px) {
 
-  .section-heading,
+  .discovery-heading,
   .demo-shell {
     grid-template-columns: 1fr;
   }
 
-  .section-heading {
-    gap: 22px;
+  .discovery-heading {
+    gap: 24px;
+  }
+
+  .heading-description {
+    max-width: 760px;
   }
 
   .priority-panel {
@@ -1229,63 +878,66 @@ onUnmounted(() => {
 
 @media (max-width: 700px) {
   .personalisation-section {
-    padding: 60px 0 68px;
+    padding: 62px 0 68px;
   }
 
-  .personalisation-inner {
-    width: min(calc(100% - 40px),
-        var(--container-width));
+  .discovery-heading {
+    margin-bottom: 36px;
   }
 
-  .section-heading h2 {
-    font-size: 38px;
+  .discovery-heading h2 {
+    font-size: clamp(39px,
+        10vw,
+        52px);
   }
 
-  .heading-copy p {
-    font-size: 13px;
+  .heading-description {
+    font-size: 14px;
   }
 
   .priority-panel,
   .result-panel {
-    padding: 22px;
+    padding: 24px;
   }
 
-  .bottom-explanation {
-    align-items: flex-start;
+  .panel-heading {
+    align-items: stretch;
 
-    text-align: left;
+    flex-direction: column;
   }
 
-  .explanation-line {
-    display: none;
+  .demo-control {
+    align-self: flex-start;
   }
 }
 
 @media (max-width: 480px) {
-  .result-score {
-    align-items: flex-start;
+  .priority-header {
+    gap: 10px;
+  }
+
+  .priority-header b {
+    font-size: 10px;
+  }
+
+  .priority-header b span {
+    display: none;
   }
 
   .score-ring {
-    width: 82px;
-    height: 82px;
+    width: 100px;
+    height: 100px;
   }
 
   .score-ring-inner strong {
-    font-size: 26px;
-  }
-
-  .result-heading {
-    flex-direction: column;
-
-    gap: 8px;
+    font-size: 34px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
 
-  .priority-fill,
-  .priority-point,
+  .priority-row,
+  .scenario-progress span,
   .score-ring {
     transition: none;
   }
