@@ -7,6 +7,10 @@ from rest_framework import status
 from rest_framework.test import APISimpleTestCase
 
 from .area_data import get_area_records
+from .homepage_content import (
+    ITERATION_2_FACTOR_KEYS,
+    ITERATION_2_HOME_PAGE_CONTENT,
+)
 from .liveability_constants import CALCULATION_YEARS, MOCK_NOTICE, SUPPORTED_YEARS
 from .liveability_service import (
     calculate_liveability_for_supported_years,
@@ -188,6 +192,119 @@ class HomeApiTests(APISimpleTestCase):
                 "Select an area",
             ],
         )
+
+
+class HomeV2ApiTests(APISimpleTestCase):
+    def test_home_v2_endpoint_returns_exact_contract_data(self):
+        response = self.client.get(reverse("home-v2"))
+
+        self.assertEqual(response.data["data"], ITERATION_2_HOME_PAGE_CONTENT)
+
+    def test_home_v2_endpoint_returns_success_response(self):
+        response = self.client.get(reverse("home-v2"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertIn("data", response.data)
+
+    def test_home_v2_endpoint_returns_all_top_level_sections(self):
+        response = self.client.get(reverse("home-v2"))
+
+        self.assertEqual(
+            list(response.data["data"]),
+            [
+                "project_name",
+                "hero",
+                "factors",
+                "why_liveability",
+                "priorities_demo",
+                "how_it_works",
+                "timeline",
+                "transparency",
+                "final_cta",
+            ],
+        )
+
+    def test_home_v2_endpoint_returns_six_factors_in_order(self):
+        response = self.client.get(reverse("home-v2"))
+        factors = response.data["data"]["factors"]
+
+        self.assertEqual(len(factors), 6)
+        self.assertEqual(
+            [factor["key"] for factor in factors],
+            list(ITERATION_2_FACTOR_KEYS),
+        )
+
+    def test_home_v2_factor_fields_match_contract(self):
+        response = self.client.get(reverse("home-v2"))
+
+        for factor in response.data["data"]["factors"]:
+            with self.subTest(factor=factor["key"]):
+                self.assertEqual(
+                    list(factor),
+                    [
+                        "key",
+                        "label",
+                        "short_description",
+                        "description",
+                        "order",
+                    ],
+                )
+
+    def test_home_v2_timeline_years_match_supported_years(self):
+        response = self.client.get(reverse("home-v2"))
+
+        self.assertEqual(
+            [
+                timeline_year["year"]
+                for timeline_year in response.data["data"]["timeline"]["years"]
+            ],
+            [
+                2026,
+                2027,
+                2032,
+                2037,
+                2042,
+                2047,
+                2052,
+            ],
+        )
+
+    def test_home_v2_cta_routes_are_correct(self):
+        response = self.client.get(reverse("home-v2"))
+        data = response.data["data"]
+
+        self.assertEqual(data["hero"]["primary_cta"]["route"], "/today")
+        self.assertEqual(data["hero"]["secondary_cta"]["route"], "/projection")
+        self.assertEqual(
+            data["priorities_demo"]["result"]["cta"]["route"],
+            "/today",
+        )
+        self.assertEqual(data["timeline"]["actions"][0]["route"], "/today")
+        self.assertEqual(data["timeline"]["actions"][1]["route"], "/projection")
+        self.assertEqual(data["final_cta"]["primary_cta"]["route"], "/today")
+        self.assertEqual(data["final_cta"]["secondary_cta"]["route"], "/projection")
+
+    def test_home_v2_interval_values_are_correct(self):
+        response = self.client.get(reverse("home-v2"))
+        data = response.data["data"]
+
+        self.assertEqual(
+            data["priorities_demo"]["tutorial"]["demo_interval_ms"],
+            3000,
+        )
+        self.assertEqual(data["timeline"]["animation_interval_ms"], 1200)
+
+    def test_home_v2_endpoint_rejects_non_get_method_using_error_format(self):
+        response = self.client.post(reverse("home-v2"), {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"]["status"],
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.assertIn("details", response.data["error"])
 
 
 class LiveabilityApiTests(APISimpleTestCase):

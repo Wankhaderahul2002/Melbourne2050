@@ -3,7 +3,10 @@ import logging
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .homepage_content import get_home_page_content
+from .homepage_content import (
+    get_home_page_content,
+    get_iteration_2_home_page_content,
+)
 from .liveability_constants import (
     CURRENT_YEAR,
     DEFAULT_WEIGHTS,
@@ -45,6 +48,14 @@ def home(request):
     return Response({
         "success": True,
         "data": get_home_page_content(),
+    })
+
+
+@api_view(["GET"])
+def home_v2(request):
+    return Response({
+        "success": True,
+        "data": get_iteration_2_home_page_content(),
     })
 
 
