@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+      - iteration1
+      - iteration2
+      - iteration3
     paths:
       - "backend/**"
 
@@ -33,12 +36,30 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
+            set -e
+
             cd /home/ubuntu/melbourne2050/backend
 
-            python3 -m venv .venv
+            # Create virtual environment only if it does not already exist
+            if [ ! -d ".venv" ]; then
+              python3 -m venv .venv
+            fi
+
             source .venv/bin/activate
 
             pip install --upgrade pip
             pip install -r requirements.txt
 
+            # Validate Django configuration before restarting
+            python manage.py check
+
+            # Apply any new database migrations
+            python manage.py migrate --noinput
+
+            # Restart the single cumulative Django backend
             sudo systemctl restart melbourne2050
+
+            # Fail deployment if the service did not restart successfully
+            sudo systemctl is-active --quiet melbourne2050
+
+            echo "Backend deployment completed successfully."
