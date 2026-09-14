@@ -8,18 +8,10 @@ export async function getLiveabilityAreas() {
   return api.get('/liveability/areas/')
 }
 
-export async function calculateLiveability({
-  year,
-  population,
-  housing,
-  climate,
-}) {
-  return api.post('/liveability/calculate/', {
-    year,
-    weights: {
-      population,
-      housing,
-      climate,
-    },
-  })
+export async function getLiveabilityScores() {
+  return api.get('/liveability/scores/')
+}
+
+export async function getLiveabilityInfo() {
+  return api.get('/liveability/info/')
 }
