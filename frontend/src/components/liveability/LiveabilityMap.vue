@@ -2,8 +2,6 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
-import MapLegend from './MapLegend.vue'
-import LiveabilityMethodFooter from './LiveabilityMethodFooter.vue'
 
 const props = defineProps({
   year: {
@@ -35,58 +33,107 @@ let map = null
 let mapLoaded = false
 let hoverPopup = null
 
+const FACTORS = [
+  {
+    key: 'population',
+    label: 'Population',
+  },
+  {
+    key: 'housing',
+    label: 'Housing',
+  },
+  {
+    key: 'climate',
+    label: 'Climate',
+  },
+  {
+    key: 'healthcare',
+    label: 'Healthcare',
+  },
+  {
+    key: 'schools',
+    label: 'Schools',
+  },
+  {
+    key: 'green_space',
+    label: 'Green Space',
+  },
+]
+
+//  HELPERS
+
 function getAreaCode(item) {
   return String(
     item?.sa2_code ??
-    item?.asgs_code ??
+    item?.properties?.sa2_code ??
+    item?.id ??
     '',
   )
 }
 
-function getScoreCategory(score) {
-  if (score >= 85) {
+function getSelectedAreaCode() {
+  return String(
+    props.selectedArea?.sa2_code ??
+    props.selectedArea?.sa2Code ??
+    props.selectedArea?.areaCode ??
+    props.selectedArea?.properties
+      ?.sa2_code ??
+    '',
+  )
+}
+
+function formatScore(value) {
+  if (value === null || value === undefined || value === '') {
+    return 'No Data'
+  }
+
+  const number = Number(value)
+
+  if (!Number.isFinite(number)) {
+    return 'No Data'
+  }
+
+  return Number.isInteger(number) ? String(number) : number.toFixed(1)
+}
+
+function getCategory(score) {
+  if (score === null || score === undefined || !Number.isFinite(Number(score))) {
     return {
-      label: 'Recommended',
-      className: 'recommended',
+      key: 'no_data',
+      label: 'No Data',
     }
   }
 
-  if (score >= 65) {
+  const value = Number(score)
+
+  if (value >= 76) {
     return {
+      key: 'high',
       label: 'High',
-      className: 'high',
     }
   }
 
-  if (score >= 40) {
+  if (value >= 46) {
     return {
+      key: 'medium',
       label: 'Medium',
-      className: 'medium',
     }
   }
 
   return {
+    key: 'low',
     label: 'Low',
-    className: 'low',
   }
 }
 
-function formatScore(value) {
-  const number = Number(value)
-
-  if (!Number.isFinite(number)) {
-    return '—'
-  }
-
-  return Number.isInteger(number)
-    ? number
-    : number.toFixed(1)
-}
+//  BUILD SCORED GEOJSON
 
 function buildScoredGeoJson() {
-  if (!props.areas) return null
+  if (!props.areas?.features) {
+    return null
+  }
 
-  const resultByAreaCode = new Map(
+  const scoreByCode = new Map(
     props.scores.map((area) => [
       getAreaCode(area),
       area,
@@ -97,35 +144,27 @@ function buildScoredGeoJson() {
     ...props.areas,
 
     features: props.areas.features.map((feature) => {
-      const areaCode = getAreaCode(
-        feature.properties,
-      )
+      const sa2Code = getAreaCode(feature)
 
       const result =
-        resultByAreaCode.get(areaCode)
-
-      const populationScore =
-        result?.factor_scores?.population
-
-      const housingScore =
-        result?.factor_scores?.housing
-
-      const climateScore =
-        result?.factor_scores?.climate
+        scoreByCode.get(sa2Code)
 
       const liveabilityScore =
         result?.liveability_score
 
       const hasData =
-        result !== undefined &&
-        populationScore !== null &&
-        populationScore !== undefined &&
-        housingScore !== null &&
-        housingScore !== undefined &&
-        climateScore !== null &&
-        climateScore !== undefined &&
         liveabilityScore !== null &&
-        liveabilityScore !== undefined
+        liveabilityScore !== undefined && Number.isFinite(Number(liveabilityScore),)
+
+      const category = hasData ? getCategory(liveabilityScore,).key : 'no_data'
+
+      const factorScores = {}
+
+      for (const factor of FACTORS) {
+        const value = result?.factor_scores?.[factor.key]
+
+        factorScores[factor.key] = value === null || value === undefined ? null : Number(value)
+      }
 
       return {
         ...feature,
@@ -133,44 +172,43 @@ function buildScoredGeoJson() {
         properties: {
           ...feature.properties,
 
-          areaCode,
+          sa2_code: sa2Code,
           hasData,
 
-          score:
-            hasData
-              ? Number(liveabilityScore)
-              : null,
+          score: hasData
+            ? Number(liveabilityScore,)
+            : null,
+
+          category,
+
+          isRecommended: Boolean(result?.is_recommended,),
+
+          rank: result?.rank ?? null,
 
           populationScore:
-            hasData
-              ? Number(populationScore)
-              : null,
+            factorScores.population,
 
           housingScore:
-            hasData
-              ? Number(housingScore)
-              : null,
+            factorScores.housing,
 
           climateScore:
-            hasData
-              ? Number(climateScore)
-              : null,
+            factorScores.climate,
+
+          healthcareScore:
+            factorScores.healthcare,
+
+          schoolsScore:
+            factorScores.schools,
+
+          greenSpaceScore:
+            factorScores.green_space,
         },
       }
     }),
   }
 }
 
-function getSelectedAreaCode() {
-  return String(
-    props.selectedArea?.areaCode ??
-    props.selectedArea?.sa2Code ??
-    props.selectedArea?.asgsCode ??
-    props.selectedArea?.properties?.sa2_code ??
-    props.selectedArea?.properties?.asgs_code ??
-    '',
-  )
-}
+//  SELECTED AREA HIGHLIGHT
 
 function updateSelectedAreaHighlight() {
   if (
@@ -185,35 +223,162 @@ function updateSelectedAreaHighlight() {
     'liveability-selected-outline',
     [
       '==',
-      ['get', 'areaCode'],
+      ['get', 'sa2_code'],
       getSelectedAreaCode(),
     ],
   )
 }
 
+//  FOCUS / ZOOM SELECTED AREA
+
+function addCoordinatesToBounds(coordinates, bounds) {
+  if (!Array.isArray(coordinates)) {
+    return
+  }
+
+  if (coordinates.length >= 2 && typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') {
+    bounds.extend([coordinates[0], coordinates[1]])
+    return
+  }
+
+  for (const coordinate of coordinates) {
+    addCoordinatesToBounds(coordinate, bounds)
+  }
+}
+
+function getFocusPadding() {
+  if (window.innerWidth > 800) {
+    return {
+      top: 100,
+      right: 470,
+      bottom: 90,
+      left: 440,
+    }
+  }
+
+  return {
+    top: 150,
+    right: 35,
+    bottom: 100,
+    left: 35,
+  }
+}
+
+function focusSelectedArea(sa2Code) {
+  if (!map || !mapLoaded || !sa2Code || !props.areas?.features) {
+    return
+  }
+
+  const feature =
+    props.areas.features.find((item) =>
+      getAreaCode(item) === String(sa2Code),
+    )
+
+  if (!feature?.geometry) {
+    return
+  }
+
+  const bounds = new mapboxgl.LngLatBounds()
+
+  addCoordinatesToBounds(feature.geometry.coordinates, bounds)
+
+  if (bounds.isEmpty()) {
+    return
+  }
+
+  hoverPopup?.remove()
+
+  map.fitBounds(bounds,
+    {
+      padding: getFocusPadding(),
+      maxZoom: 13,
+      duration: 850,
+      essential: true,
+    },
+  )
+}
+
+function resetMapView() {
+  if (!map || !mapLoaded) {
+    return
+  }
+
+  hoverPopup?.remove()
+
+  map.easeTo({
+    center: [
+      144.9631,
+      -37.8136,
+    ],
+
+    zoom: 8.5,
+    duration: 850,
+    essential: true,
+  })
+}
+
+//  HOVER POPUP
+
+function createRow(label, value) {
+  const row = document.createElement('div')
+
+  row.className = 'hover-card-row'
+
+  const labelElement = document.createElement('span')
+
+  labelElement.textContent = label
+
+  const valueElement = document.createElement('strong')
+
+  valueElement.textContent = formatScore(value)
+
+  row.appendChild(labelElement)
+  row.appendChild(valueElement)
+
+  return row
+}
+
 function showHoverPopup(event) {
   const feature = event.features?.[0]
 
-  if (!feature || !hoverPopup) return
+  if (!feature || !hoverPopup) {
+    return
+  }
 
   const properties =
-    feature.properties || {}
-
-  const name =
-    properties.name ||
-    'Selected area'
+    feature.properties ?? {}
 
   const content =
     document.createElement('div')
 
   content.className = 'hover-card'
 
-  // Title
+  /* Header */
+
+  const header = document.createElement('div')
+
+  header.className = 'hover-card-header'
+
   const title =
     document.createElement('div')
 
   title.className = 'hover-card-title'
-  title.textContent = name
+
+  title.textContent = properties.name ?? 'Greater Melbourne area'
+
+  header.appendChild(title)
+
+  if (properties.isRecommended) {
+    const recommended = document.createElement('span')
+
+    recommended.className = 'hover-card-recommended'
+
+    recommended.textContent = properties.rank ? `Recommended #${properties.rank}` : 'Recommended'
+
+    header.appendChild(recommended)
+  }
+
+  content.appendChild(header)
 
   // Year
   const year =
@@ -221,22 +386,23 @@ function showHoverPopup(event) {
 
   year.className = 'hover-card-year'
   year.textContent =
-    `Active year · ${props.year}`
+    props.year === 2026 ? 'Current conditions · 2026' : `Projection · ${props.year}`
 
-  content.appendChild(title)
   content.appendChild(year)
 
+  /* No data */
+
   if (!properties.hasData) {
-    const message =
+    const noData =
       document.createElement('div')
 
-    message.className =
+    noData.className =
       'hover-card-no-data'
 
-    message.textContent =
+    noData.textContent =
       'Liveability data is unavailable for this area.'
 
-    content.appendChild(message)
+    content.appendChild(noData)
 
     hoverPopup
       .setLngLat(event.lngLat)
@@ -246,20 +412,7 @@ function showHoverPopup(event) {
     return
   }
 
-  const populationScore =
-    Number(properties.populationScore)
-
-  const housingScore =
-    Number(properties.housingScore)
-
-  const climateScore =
-    Number(properties.climateScore)
-
-  const liveabilityScore =
-    Number(properties.score)
-
-  const category =
-    getScoreCategory(liveabilityScore)
+  /* Factor values */
 
   const conditions =
     document.createElement('div')
@@ -267,63 +420,68 @@ function showHoverPopup(event) {
   conditions.className =
     'hover-card-conditions'
 
-  function createConditionRow(label, value) {
-    const row =
-      document.createElement('div')
-
-    row.className = 'hover-card-row'
-
-    const labelElement =
-      document.createElement('span')
-
-    labelElement.textContent = label
-
-    const valueElement =
-      document.createElement('strong')
-
-    valueElement.textContent =
-      formatScore(value)
-
-    row.appendChild(labelElement)
-    row.appendChild(valueElement)
-
-    return row
-  }
+  conditions.appendChild(createRow(
+    'Population',
+    properties.populationScore,
+  ),
+  )
 
   conditions.appendChild(
-    createConditionRow(
-      'Population condition',
-      populationScore,
+    createRow(
+      'Housing',
+      properties.housingScore,
     ),
   )
 
   conditions.appendChild(
-    createConditionRow(
-      'Housing condition',
-      housingScore,
+    createRow(
+      'Climate',
+      properties.climateScore,
     ),
   )
 
   conditions.appendChild(
-    createConditionRow(
-      'Climate condition',
-      climateScore,
+    createRow(
+      'Healthcare',
+      properties.healthcareScore,
     ),
   )
 
-  // Divider
+  conditions.appendChild(
+    createRow(
+      'Schools',
+      properties.schoolsScore,
+    ),
+  )
+
+  conditions.appendChild(
+    createRow(
+      'Green Space',
+      properties.greenSpaceScore,
+    ),
+  )
+
+  content.appendChild(conditions)
+
+  /* Divider */
+
   const divider =
     document.createElement('div')
 
   divider.className =
     'hover-card-divider'
 
-  // Overall score
+  content.appendChild(divider)
+
+  /* Overall score */
+
+  const category = getCategory(properties.score)
+
   const total =
     document.createElement('div')
 
   total.className =
-    `hover-card-total ${category.className}`
+    `hover-card-total ${category.key}`
 
   const totalLabel =
     document.createElement('span')
@@ -335,13 +493,11 @@ function showHoverPopup(event) {
     document.createElement('strong')
 
   totalValue.textContent =
-    `${formatScore(liveabilityScore)} / 100 · ${category.label}`
+    `${formatScore(properties.score)} / 100 · ${category.label}`
 
   total.appendChild(totalLabel)
   total.appendChild(totalValue)
 
-  content.appendChild(conditions)
-  content.appendChild(divider)
   content.appendChild(total)
 
   hoverPopup
@@ -349,6 +505,8 @@ function showHoverPopup(event) {
     .setDOMContent(content)
     .addTo(map)
 }
+
+//  MAP LAYERS
 
 function addAreaLayers() {
   if (
@@ -362,12 +520,14 @@ function addAreaLayers() {
   const geoJson =
     buildScoredGeoJson()
 
-  if (!geoJson) return
+  if (!geoJson) {
+    return
+  }
 
-  if (map.getSource('liveability-areas')) {
-    map
-      .getSource('liveability-areas')
-      .setData(geoJson)
+  const existingSource = map.getSource('liveability-areas')
+
+  if (existingSource) {
+    existingSource.setData(geoJson)
 
     updateSelectedAreaHighlight()
     return
@@ -378,7 +538,7 @@ function addAreaLayers() {
     data: geoJson,
   })
 
-  // Area fill
+  //  SCORE FILL
   map.addLayer({
     id: 'liveability-fill',
     type: 'fill',
@@ -395,16 +555,13 @@ function addAreaLayers() {
           'step',
           ['get', 'score'],
 
-          '#b84a4a',
+          '#d96b6b',
 
-          40,
-          '#d99a2b',
+          46,
+          '#e1ad4f',
 
-          65,
-          '#2f8f7b',
-
-          85,
-          '#8b5cf6',
+          76,
+          '#4b9b82',
         ],
       ],
 
@@ -412,9 +569,8 @@ function addAreaLayers() {
         'case',
 
         ['!', ['get', 'hasData']],
-        0.35,
-
-        0.65,
+        0.4,
+        0.62,
       ],
     },
   })
@@ -423,52 +579,60 @@ function addAreaLayers() {
   map.addLayer({
     id: 'liveability-outline',
     type: 'line',
+
     source: 'liveability-areas',
 
     paint: {
-      'line-color': '#dce8ef',
+      'line-color': '#ffffff',
       'line-width': 0.7,
-      'line-opacity': 0.55,
+      'line-opacity': 0.8,
     },
   })
 
-  // Hover boundary
+  //  TOP 5 RECOMMENDED OUTLINE
   map.addLayer({
-    id: 'liveability-hover-outline',
+    id: 'liveability-recommended-outline',
     type: 'line',
     source: 'liveability-areas',
 
     filter: [
       '==',
-      ['get', 'areaCode'],
+      ['get', 'isRecommended'],
+      true,
+    ],
+
+    paint: {
+      'line-color':
+        '#7c5ce7',
+
+      'line-width':
+        2.5,
+
+      'line-opacity':
+        1,
+    },
+  })
+
+  //  HOVER OUTLINE
+
+  map.addLayer({
+    id: 'liveability-hover-outline',
+
+    type: 'line',
+
+    source: 'liveability-areas',
+
+    filter: [
+      '==',
+      ['get', 'sa2_code'],
       '',
     ],
 
     paint: {
-      'line-color': [
-        'case',
+      'line-color': '#173f3a',
 
-        ['!', ['get', 'hasData']],
-        '#f4f7fa',
+      'line-width': 2.5,
 
-        [
-          'step',
-          ['get', 'score'],
-
-          '#b84a4a',
-
-          40,
-          '#d99a2b',
-
-          65,
-          '#2f8f7b',
-
-          85,
-          '#8b5cf6',
-        ],
-      ],
-
-      'line-width': 3,
       'line-opacity': 1,
     },
   })
@@ -481,16 +645,18 @@ function addAreaLayers() {
 
     filter: [
       '==',
-      ['get', 'areaCode'],
+      ['get', 'sa2_code'],
       '',
     ],
 
     paint: {
-      'line-color': '#ffffff',
-      'line-width': 3,
+      'line-color': '#0c312d',
+      'line-width': 4,
       'line-opacity': 1,
     },
   })
+
+  //  EVENTS
 
   map.on(
     'mouseenter',
@@ -508,19 +674,22 @@ function addAreaLayers() {
       const feature =
         event.features?.[0]
 
-      if (feature) {
-        map.setFilter(
-          'liveability-hover-outline',
-          [
-            '==',
-            ['get', 'areaCode'],
-            String(
-              feature.properties?.areaCode ||
-              '',
-            ),
-          ],
-        )
+      if (!feature) {
+        return
       }
+
+      map.setFilter(
+        'liveability-hover-outline',
+        [
+          '==',
+
+          ['get', 'sa2_code'],
+
+          String(
+            feature.properties?.sa2_code ?? '',
+          ),
+        ],
+      )
 
       showHoverPopup(event)
     },
@@ -536,16 +705,16 @@ function addAreaLayers() {
         'liveability-hover-outline',
         [
           '==',
-          ['get', 'areaCode'],
+          ['get', 'sa2_code'],
           '',
         ],
       )
 
-      if (hoverPopup) {
-        hoverPopup.remove()
-      }
+      hoverPopup?.remove()
     },
   )
+
+  //  AREA CLICK
 
   map.on(
     'click',
@@ -554,46 +723,50 @@ function addAreaLayers() {
       const feature =
         event.features?.[0]
 
-      if (!feature) return
-
-      const properties =
-        feature.properties || {}
-
-      if (!properties.hasData) {
+      if (!feature) {
         return
       }
 
-      const clickedAreaCode =
-        String(properties.areaCode || '')
+      const properties = feature.properties ?? {}
 
-      if (
-        clickedAreaCode &&
-        clickedAreaCode === getSelectedAreaCode()
-      ) {
-        emit('area-selected', null)
+      const sa2Code = String(properties.sa2_code ?? '')
+
+      if (!sa2Code) {
         return
       }
+
+      focusSelectedArea(sa2Code)
 
       emit('area-selected', {
-        id:
-          properties.area_id ??
-          feature.id,
+        sa2_code:
+          sa2Code,
 
-        areaCode:
-          clickedAreaCode,
-
-        sa2Code:
-          properties.sa2_code,
-
-        asgsCode:
-          properties.asgs_code,
+        sa2Code,
 
         name:
-          properties.name ||
+          properties.name ??
           'Selected area',
 
+        liveability_score:
+          properties.hasData ? Number(properties.score) : null,
+
         score:
-          Number(properties.score),
+          properties.hasData ? Number(properties.score) : null,
+
+        category: properties.category,
+
+        rank: properties.rank ?? null,
+
+        is_recommended: Boolean(properties.isRecommended),
+
+        factor_scores: {
+          population: properties.populationScore,
+          housing: properties.housingScore,
+          climate: properties.climateScore,
+          healthcare: properties.healthcareScore,
+          schools: properties.schoolsScore,
+          green_space: properties.greenSpaceScore,
+        },
 
         properties,
       })
@@ -602,6 +775,8 @@ function addAreaLayers() {
 
   updateSelectedAreaHighlight()
 }
+
+//  MAP INITIALISATION
 
 onMounted(() => {
   const accessToken =
@@ -620,7 +795,7 @@ onMounted(() => {
     container: mapContainer.value,
 
     style:
-      'mapbox://styles/mapbox/dark-v11',
+      'mapbox://styles/mapbox/light-v11',
 
     center: [144.9631, -37.8136],
     zoom: 8.5,
@@ -638,14 +813,22 @@ onMounted(() => {
 
   map.addControl(
     new mapboxgl.NavigationControl(),
-    'top-right',
+    'bottom-right',
   )
 
   map.on('load', () => {
     mapLoaded = true
     addAreaLayers()
+
+    const selectedCode = getSelectedAreaCode()
+
+    if (selectedCode) {
+      focusSelectedArea(selectedCode)
+    }
   })
 })
+
+//  DATA WATCHER
 
 watch(
   [
@@ -660,175 +843,142 @@ watch(
   },
 )
 
+//  SELECTED AREA WATCHER
+
 watch(
-  () => props.selectedArea,
-  () => {
+  () =>
+    String(
+      props.selectedArea?.sa2_code ??
+      props.selectedArea?.sa2Code ??
+      props.selectedArea?.areaCode ??
+      props.selectedArea?.properties
+        ?.sa2_code ??
+      '',
+    ),
+
+  (newCode, oldCode) => {
     updateSelectedAreaHighlight()
-  },
-  {
-    deep: true,
+
+    if (!newCode && oldCode) {
+      resetMapView()
+      return
+    }
+
+    if (!newCode || newCode === oldCode) {
+      return
+    }
+
+    focusSelectedArea(newCode)
   },
 )
 
-onUnmounted(() => {
-  if (hoverPopup) {
-    hoverPopup.remove()
-    hoverPopup = null
-  }
+//  CLEANUP
 
-  if (map) {
-    map.remove()
-    map = null
-  }
+onUnmounted(() => {
+  hoverPopup?.remove()
+  hoverPopup = null
+
+  map?.remove()
+
+  map = null
+  mapLoaded = false
 })
 </script>
 
 <template>
-  <section class="map-panel">
-    <div class="map-header">
-      <div>
-        <p class="map-eyebrow">
-          GREATER MELBOURNE
-        </p>
-
-        <h2>
-          Liveability map
-        </h2>
-      </div>
-
-      <span class="map-year">
-        {{ year }}
-      </span>
-    </div>
-
-    <MapLegend />
-
-    <div
-      ref="mapContainer"
-      class="map-container"
-      aria-label="Interactive Melbourne liveability map"
-    />
-    <LiveabilityMethodFooter />
-  </section>
+  <div class="liveability-map">
+    <div ref="mapContainer" class="map-container" aria-label="Interactive Greater Melbourne liveability map" />
+  </div>
 </template>
 
 <style scoped>
-.map-panel {
+.liveability-map {
   width: 100%;
+  height: 100%;
+
   min-width: 0;
-
-  position: sticky;
-  top: 90px;
-}
-
-.map-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-
-  margin-bottom: 18px;
-}
-
-.map-eyebrow {
-  margin: 0 0 6px;
-
-  color: var(--color-primary);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-
-.map-header h2 {
-  margin: 0;
-
-  font-family: var(--font-display);
-  font-size: 26px;
-  line-height: 1.2;
-}
-
-.map-year {
-  padding: 6px 10px;
-
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-
-  color: var(--color-primary);
-  font-size: 12px;
-  font-weight: 700;
+  min-height: 0;
 }
 
 .map-container {
   width: 100%;
-  height: clamp(480px, 68vh, 760px);
+  height: 100%;
 
-  overflow: hidden;
+  min-height: 0;
 
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-
-  background: var(--color-surface-dark);
+  background: #eef3f0;
 }
 
-@media (max-width: 900px) {
-  .map-container {
-    height: 62vh;
-    min-height: 420px;
-  }
-
-  .map-panel {
-    position: static;
-  }
+:global(.mapboxgl-map) {
+  font-family: var(--font-body);
 }
 
 /* Hover card */
 
 :global(.mapboxgl-popup-content) {
-  min-width: 220px;
-  padding: 14px 16px;
+  min-width: 260px;
+  padding: 16px;
 
   border: 1px solid var(--color-border);
-  border-radius: 8px;
 
-  background: #0b1d2b;
+  border-radius: 12px;
+  background: #ffffff;
   color: var(--color-text);
 
   box-shadow:
-    0 8px 22px rgba(0, 0, 0, 0.35);
+    0 12px 32px rgba(20, 55, 48, 0.16);
 }
 
 :global(.mapboxgl-popup-tip) {
-  border-top-color: #0b1d2b !important;
+  border-top-color: #ffffff !important;
 }
 
 :global(.hover-card) {
   width: 100%;
 }
 
-:global(.hover-card-title) {
-  margin-bottom: 3px;
+:global(.hover-card-header) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 
+:global(.hover-card-title) {
   color: var(--color-text);
 
-  font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.3;
+}
+
+:global(.hover-card-recommended) {
+  flex-shrink: 0;
+  padding: 4px 7px;
+  border-radius: 999px;
+
+  background: #f0ecff;
+
+  color: #6544ce;
+
+  font-size: 9px;
+  font-weight: 700;
 }
 
 :global(.hover-card-year) {
-  margin-bottom: 13px;
+  margin-top: 3px;
+  margin-bottom: 14px;
 
   color: var(--color-text-secondary);
 
-  font-size: 9px;
-  font-weight: 600;
+  font-size: 10px;
+  font-weight: 500;
 }
 
 :global(.hover-card-no-data) {
   color: var(--color-text-secondary);
 
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -842,7 +992,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 22px;
+  gap: 20px;
 
   color: var(--color-text-secondary);
   font-size: 10px;
@@ -867,38 +1017,52 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: 16px;
 
   font-size: 10px;
   font-weight: 700;
 }
 
-:global(.hover-card-total span),
-:global(.hover-card-total strong) {
-  color: inherit;
-}
-
 :global(.hover-card-total strong) {
   font-size: 11px;
-  font-weight: 700;
   white-space: nowrap;
 }
 
 /* Score categories */
 
 :global(.hover-card-total.low) {
-  color: #b84a4a;
+  color: #c55a5a;
 }
 
 :global(.hover-card-total.medium) {
-  color: #d99a2b;
+  color: #b7791f;
 }
 
 :global(.hover-card-total.high) {
-  color: #2f8f7b;
+  color: #287460;
 }
 
-:global(.hover-card-total.recommended) {
-  color: #8b5cf6;
+/* MAPBOX CONTROLS */
+
+:global(.mapboxgl-ctrl-group) {
+  overflow: hidden;
+
+  border: 1px solid rgba(23, 63, 58, 0.12);
+
+  border-radius: 10px;
+
+  box-shadow: 0 4px 18px rgba(20, 55, 48, 0.12);
+}
+
+/* MOBILE */
+
+@media (max-width: 700px) {
+  .map-container {
+    min-height: 520px;
+  }
+
+  :global(.mapboxgl-popup-content) {
+    min-width: 220px;
+  }
 }
 </style>

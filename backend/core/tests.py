@@ -7,12 +7,26 @@ from rest_framework import status
 from rest_framework.test import APISimpleTestCase
 
 from .area_data import get_area_records
+from .homepage_content import (
+    ITERATION_2_FACTOR_KEYS,
+    ITERATION_2_HOME_PAGE_CONTENT,
+)
 from .liveability_constants import CALCULATION_YEARS, MOCK_NOTICE, SUPPORTED_YEARS
 from .liveability_service import (
     calculate_liveability_for_supported_years,
     calculate_weighted_average,
     get_factor_score_lookup,
     MissingFactorScoreError,
+)
+from .liveability_v2_content import (
+    LIVEABILITY_V2_CONFIG,
+    LIVEABILITY_V2_FACTOR_KEYS,
+    LIVEABILITY_V2_INFO,
+    LiveabilityV2ContentError,
+)
+from .liveability_v2_service import (
+    get_liveability_v2_factor_score_lookup,
+    get_liveability_v2_scores,
 )
 
 
@@ -26,6 +40,15 @@ MOCK_DB_FACTOR_SCORES = {
     "population": Decimal("48.0"),
     "housing": Decimal("64.24"),
     "climate": Decimal("81.06"),
+}
+
+MOCK_V2_DB_FACTOR_SCORES = {
+    "population": Decimal("48.0"),
+    "housing": Decimal("64.24"),
+    "climate": Decimal("81.06"),
+    "healthcare": Decimal("76.5"),
+    "schools": Decimal("71.2"),
+    "green_space": Decimal("83.4"),
 }
 
 
@@ -65,6 +88,40 @@ def build_mock_factor_score_lookup(rows=None):
             climate_score,
         ) in (rows or build_mock_factor_score_rows())
     }
+
+
+def build_mock_v2_factor_score_rows():
+    return [
+        (
+            "206011106",
+            2026,
+            factor_key,
+            MOCK_V2_DB_FACTOR_SCORES[factor_key],
+        )
+        for factor_key in LIVEABILITY_V2_FACTOR_KEYS
+    ]
+
+
+def build_mock_v2_year_results():
+    factor_scores = {
+        factor_key: float(score)
+        for factor_key, score in MOCK_V2_DB_FACTOR_SCORES.items()
+    }
+
+    return [
+        {
+            "year": year,
+            "data_type": "current" if year == 2026 else "projection",
+            "areas": [
+                {
+                    "sa2_code": "206011106",
+                    "name": "Brunswick East",
+                    "factor_scores": factor_scores.copy(),
+                },
+            ],
+        }
+        for year in SUPPORTED_YEARS
+    ]
 
 
 class HomeApiTests(APISimpleTestCase):
@@ -188,6 +245,119 @@ class HomeApiTests(APISimpleTestCase):
                 "Select an area",
             ],
         )
+
+
+class HomeV2ApiTests(APISimpleTestCase):
+    def test_home_v2_endpoint_returns_exact_contract_data(self):
+        response = self.client.get(reverse("home-v2"))
+
+        self.assertEqual(response.data["data"], ITERATION_2_HOME_PAGE_CONTENT)
+
+    def test_home_v2_endpoint_returns_success_response(self):
+        response = self.client.get(reverse("home-v2"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertIn("data", response.data)
+
+    def test_home_v2_endpoint_returns_all_top_level_sections(self):
+        response = self.client.get(reverse("home-v2"))
+
+        self.assertEqual(
+            list(response.data["data"]),
+            [
+                "project_name",
+                "hero",
+                "factors",
+                "why_liveability",
+                "priorities_demo",
+                "how_it_works",
+                "timeline",
+                "transparency",
+                "final_cta",
+            ],
+        )
+
+    def test_home_v2_endpoint_returns_six_factors_in_order(self):
+        response = self.client.get(reverse("home-v2"))
+        factors = response.data["data"]["factors"]
+
+        self.assertEqual(len(factors), 6)
+        self.assertEqual(
+            [factor["key"] for factor in factors],
+            list(ITERATION_2_FACTOR_KEYS),
+        )
+
+    def test_home_v2_factor_fields_match_contract(self):
+        response = self.client.get(reverse("home-v2"))
+
+        for factor in response.data["data"]["factors"]:
+            with self.subTest(factor=factor["key"]):
+                self.assertEqual(
+                    list(factor),
+                    [
+                        "key",
+                        "label",
+                        "short_description",
+                        "description",
+                        "order",
+                    ],
+                )
+
+    def test_home_v2_timeline_years_match_supported_years(self):
+        response = self.client.get(reverse("home-v2"))
+
+        self.assertEqual(
+            [
+                timeline_year["year"]
+                for timeline_year in response.data["data"]["timeline"]["years"]
+            ],
+            [
+                2026,
+                2027,
+                2032,
+                2037,
+                2042,
+                2047,
+                2052,
+            ],
+        )
+
+    def test_home_v2_cta_routes_are_correct(self):
+        response = self.client.get(reverse("home-v2"))
+        data = response.data["data"]
+
+        self.assertEqual(data["hero"]["primary_cta"]["route"], "/today")
+        self.assertEqual(data["hero"]["secondary_cta"]["route"], "/projection")
+        self.assertEqual(
+            data["priorities_demo"]["result"]["cta"]["route"],
+            "/today",
+        )
+        self.assertEqual(data["timeline"]["actions"][0]["route"], "/today")
+        self.assertEqual(data["timeline"]["actions"][1]["route"], "/projection")
+        self.assertEqual(data["final_cta"]["primary_cta"]["route"], "/today")
+        self.assertEqual(data["final_cta"]["secondary_cta"]["route"], "/projection")
+
+    def test_home_v2_interval_values_are_correct(self):
+        response = self.client.get(reverse("home-v2"))
+        data = response.data["data"]
+
+        self.assertEqual(
+            data["priorities_demo"]["tutorial"]["demo_interval_ms"],
+            3000,
+        )
+        self.assertEqual(data["timeline"]["animation_interval_ms"], 1200)
+
+    def test_home_v2_endpoint_rejects_non_get_method_using_error_format(self):
+        response = self.client.post(reverse("home-v2"), {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"]["status"],
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.assertIn("details", response.data["error"])
 
 
 class LiveabilityApiTests(APISimpleTestCase):
@@ -663,6 +833,292 @@ class LiveabilityApiTests(APISimpleTestCase):
         self.assertEqual(response.data["error"]["status"], status.HTTP_400_BAD_REQUEST)
 
 
+class LiveabilityV2ApiTests(APISimpleTestCase):
+    def patch_v2_score_service(self, years=None):
+        service_patcher = patch(
+            "core.views.get_liveability_v2_scores",
+            return_value=years or build_mock_v2_year_results(),
+        )
+        service = service_patcher.start()
+        self.addCleanup(service_patcher.stop)
+
+        return service
+
+    def test_v2_config_endpoint_success(self):
+        response = self.client.get(reverse("liveability-v2-config"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(response.data["data"], LIVEABILITY_V2_CONFIG)
+
+    def test_v2_config_year_order_and_projection_years_match_contract(self):
+        response = self.client.get(reverse("liveability-v2-config"))
+        data = response.data["data"]
+
+        self.assertEqual(
+            data["supported_years"],
+            [2026, 2027, 2032, 2037, 2042, 2047, 2052],
+        )
+        self.assertEqual(data["projection_years"], [2027, 2032, 2037, 2042, 2047, 2052])
+
+    def test_v2_config_factor_order_and_fields_match_contract(self):
+        response = self.client.get(reverse("liveability-v2-config"))
+        factors = response.data["data"]["factors"]
+
+        self.assertEqual(
+            [factor["key"] for factor in factors],
+            list(LIVEABILITY_V2_FACTOR_KEYS),
+        )
+
+        for factor in factors:
+            with self.subTest(factor=factor["key"]):
+                self.assertEqual(
+                    list(factor),
+                    [
+                        "key",
+                        "label",
+                        "description",
+                        "default_selected",
+                        "priority",
+                    ],
+                )
+                self.assertEqual(factor["priority"], {
+                    "min": 1,
+                    "max": 5,
+                    "default": 3,
+                })
+
+    def test_v2_areas_endpoint_success_and_matches_v1_areas(self):
+        v1_response = self.client.get(reverse("liveability-areas"))
+        v2_response = self.client.get(reverse("liveability-v2-areas"))
+
+        self.assertEqual(v2_response.status_code, status.HTTP_200_OK)
+        self.assertTrue(v2_response.data["success"])
+        self.assertEqual(v2_response.data["data"], v1_response.data["data"])
+
+    def test_v2_scores_endpoint_success(self):
+        self.patch_v2_score_service()
+
+        response = self.client.get(reverse("liveability-v2-scores"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(
+            [year_result["year"] for year_result in response.data["data"]["years"]],
+            [2026, 2027, 2032, 2037, 2042, 2047, 2052],
+        )
+
+    def test_v2_scores_data_type_current_then_projection(self):
+        self.patch_v2_score_service()
+
+        response = self.client.get(reverse("liveability-v2-scores"))
+        years = response.data["data"]["years"]
+
+        self.assertEqual(years[0]["year"], 2026)
+        self.assertEqual(years[0]["data_type"], "current")
+
+        for year_result in years[1:]:
+            with self.subTest(year=year_result["year"]):
+                self.assertEqual(year_result["data_type"], "projection")
+
+    def test_v2_scores_area_contract_has_only_required_fields(self):
+        self.patch_v2_score_service()
+
+        response = self.client.get(reverse("liveability-v2-scores"))
+        area = response.data["data"]["years"][0]["areas"][0]
+
+        self.assertEqual(list(area), ["sa2_code", "name", "factor_scores"])
+        self.assertNotIn("weights", area)
+        self.assertNotIn("liveability_score", area)
+        self.assertNotIn("overall_score", area)
+
+    def test_v2_scores_include_all_six_factor_keys_in_order(self):
+        self.patch_v2_score_service()
+
+        response = self.client.get(reverse("liveability-v2-scores"))
+        area = response.data["data"]["years"][0]["areas"][0]
+
+        self.assertEqual(
+            list(area["factor_scores"]),
+            list(LIVEABILITY_V2_FACTOR_KEYS),
+        )
+        self.assertEqual(area["factor_scores"], {
+            "population": 48.0,
+            "housing": 64.24,
+            "climate": 81.06,
+            "healthcare": 76.5,
+            "schools": 71.2,
+            "green_space": 83.4,
+        })
+
+    def test_v2_scores_missing_factor_and_missing_area_year_return_nulls(self):
+        years = build_mock_v2_year_results()
+        years[0]["areas"].append({
+            "sa2_code": "206011107",
+            "name": "Brunswick West",
+            "factor_scores": {
+                "population": None,
+                "housing": None,
+                "climate": None,
+                "healthcare": None,
+                "schools": None,
+                "green_space": None,
+            },
+        })
+        years[0]["areas"][0]["factor_scores"] = {
+            "population": 48.0,
+            "housing": None,
+            "climate": None,
+            "healthcare": None,
+            "schools": None,
+            "green_space": None,
+        }
+        years[1]["areas"][0]["factor_scores"] = {
+            "population": None,
+            "housing": None,
+            "climate": None,
+            "healthcare": None,
+            "schools": None,
+            "green_space": None,
+        }
+        self.patch_v2_score_service(years)
+
+        response = self.client.get(reverse("liveability-v2-scores"))
+        first_area = response.data["data"]["years"][0]["areas"][0]
+        second_area = response.data["data"]["years"][0]["areas"][1]
+        first_area_2027 = response.data["data"]["years"][1]["areas"][0]
+
+        self.assertEqual(first_area["factor_scores"], {
+            "population": 48.0,
+            "housing": None,
+            "climate": None,
+            "healthcare": None,
+            "schools": None,
+            "green_space": None,
+        })
+        self.assertEqual(second_area["factor_scores"], {
+            "population": None,
+            "housing": None,
+            "climate": None,
+            "healthcare": None,
+            "schools": None,
+            "green_space": None,
+        })
+        self.assertEqual(first_area_2027["factor_scores"], {
+            "population": None,
+            "housing": None,
+            "climate": None,
+            "healthcare": None,
+            "schools": None,
+            "green_space": None,
+        })
+
+    def test_v2_scores_response_has_no_weight_or_overall_fields(self):
+        self.patch_v2_score_service()
+
+        response = self.client.get(reverse("liveability-v2-scores"))
+        data = response.data["data"]
+
+        self.assertNotIn("weights", data)
+        self.assertNotIn("liveability_score", data)
+        self.assertNotIn("overall_score", data)
+
+    def test_v2_info_endpoint_success_and_returns_static_contract_content(self):
+        response = self.client.get(reverse("liveability-v2-info"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(response.data["data"], LIVEABILITY_V2_INFO)
+
+    def test_v2_endpoints_reject_post_with_standard_error_envelope(self):
+        endpoint_names = [
+            "liveability-v2-config",
+            "liveability-v2-areas",
+            "liveability-v2-scores",
+            "liveability-v2-info",
+        ]
+
+        for endpoint_name in endpoint_names:
+            with self.subTest(endpoint=endpoint_name):
+                response = self.client.post(reverse(endpoint_name), {}, format="json")
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_405_METHOD_NOT_ALLOWED,
+                )
+                self.assertFalse(response.data["success"])
+                self.assertEqual(
+                    response.data["error"]["status"],
+                    status.HTTP_405_METHOD_NOT_ALLOWED,
+                )
+                self.assertIn("details", response.data["error"])
+
+    def test_v2_config_endpoint_returns_required_500_message(self):
+        with patch(
+            "core.views.get_liveability_v2_config",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("liveability-v2-config"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Unable to load liveability configuration.",
+        )
+
+    def test_v2_areas_endpoint_returns_required_500_message(self):
+        with patch(
+            "core.views.get_area_feature_collection",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("liveability-v2-areas"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Unable to load Greater Melbourne area data.",
+        )
+
+    def test_v2_scores_endpoint_returns_required_500_message(self):
+        with patch(
+            "core.views.get_liveability_v2_scores",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("liveability-v2-scores"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Unable to load liveability score data.",
+        )
+
+    def test_v2_info_endpoint_returns_required_500_message(self):
+        with patch(
+            "core.views.get_liveability_v2_info",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("liveability-v2-info"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Unable to load liveability information.",
+        )
+
+    def test_v2_info_endpoint_returns_invalid_config_500_message(self):
+        with patch(
+            "core.views.get_liveability_v2_info",
+            side_effect=LiveabilityV2ContentError("invalid"),
+        ):
+            response = self.client.get(reverse("liveability-v2-info"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Liveability information configuration is invalid.",
+        )
+
+
 class LiveabilityServiceTests(TestCase):
     def patch_factor_score_cursor(self, rows=None):
         cursor_patcher = patch("core.liveability_service.connection.cursor")
@@ -765,3 +1221,91 @@ class LiveabilityServiceTests(TestCase):
             "Missing factor scores for SA2 206011106 in 2026.",
         ):
             calculate_liveability_for_supported_years(VALID_WEIGHTS)
+
+
+class LiveabilityV2ServiceTests(TestCase):
+    def patch_v2_factor_score_cursor(self, rows=None):
+        cursor_patcher = patch("core.liveability_v2_service.connection.cursor")
+        cursor_factory = cursor_patcher.start()
+        self.addCleanup(cursor_patcher.stop)
+
+        cursor = cursor_factory.return_value.__enter__.return_value
+        cursor.fetchall.return_value = (
+            build_mock_v2_factor_score_rows()
+            if rows is None
+            else rows
+        )
+
+        return cursor
+
+    def test_v2_factor_score_lookup_executes_parameterised_query(self):
+        cursor = self.patch_v2_factor_score_cursor()
+
+        lookup = get_liveability_v2_factor_score_lookup()
+
+        cursor.execute.assert_called_once()
+        query, query_params = cursor.execute.call_args.args
+        self.assertIn("f.code IN (%s, %s, %s, %s, %s, %s)", query)
+        self.assertIn("sfs.year IN (%s, %s, %s, %s, %s, %s, %s)", query)
+        self.assertIn("MAX(sfs.score) AS score", query)
+        self.assertEqual(
+            query_params,
+            [
+                "population",
+                "housing",
+                "climate",
+                "healthcare",
+                "schools",
+                "green_space",
+                2026,
+                2027,
+                2032,
+                2037,
+                2042,
+                2047,
+                2052,
+            ],
+        )
+        self.assertEqual(lookup[("206011106", 2026)], {
+            "population": 48.0,
+            "housing": 64.24,
+            "climate": 81.06,
+            "healthcare": 76.5,
+            "schools": 71.2,
+            "green_space": 83.4,
+        })
+
+    def test_v2_scores_overlay_existing_rows_without_requiring_all_factors(self):
+        self.patch_v2_factor_score_cursor([
+            ("206011106", 2026, "population", Decimal("48.0")),
+            ("206011106", 2026, "housing", Decimal("64.24")),
+            ("206011106", 2026, "climate", Decimal("81.06")),
+        ])
+
+        years = get_liveability_v2_scores()
+        first_area = years[0]["areas"][0]
+
+        self.assertEqual(first_area["factor_scores"], {
+            "population": 48.0,
+            "housing": 64.24,
+            "climate": 81.06,
+            "healthcare": None,
+            "schools": None,
+            "green_space": None,
+        })
+
+    def test_v2_scores_keep_area_when_area_year_has_no_rows(self):
+        self.patch_v2_factor_score_cursor([])
+
+        years = get_liveability_v2_scores()
+
+        self.assertEqual(len(years), 7)
+        self.assertEqual(len(years[0]["areas"]), len(get_area_records()))
+        self.assertEqual(years[0]["areas"][0]["factor_scores"], {
+            "population": None,
+            "housing": None,
+            "climate": None,
+            "healthcare": None,
+            "schools": None,
+            "green_space": None,
+        })

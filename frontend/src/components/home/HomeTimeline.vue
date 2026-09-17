@@ -1,31 +1,65 @@
 <script setup>
 import {
+  computed,
   onMounted,
   onUnmounted,
   ref,
 } from 'vue'
 
-const years = [
-  { value: 2026, label: 'Today' },
-  { value: 2027, label: 'Projected' },
-  { value: 2032, label: 'Projected' },
-  { value: 2037, label: 'Projected' },
-  { value: 2042, label: 'Projected' },
-  { value: 2047, label: 'Projected' },
-  { value: 2052, label: 'Projected' },
-]
+const props = defineProps({
+  home: {
+    type: Object,
+    required: true,
+  },
+})
 
 const activeYearIndex = ref(0)
 
+const timeline = computed(() => {
+  return props.home?.timeline || {}
+})
+
+const years = computed(() => {
+  return timeline.value?.years || []
+})
+
+const actions = computed(() => {
+  return [...(timeline.value?.actions || [])]
+    .sort((a, b) => a.order - b.order)
+})
+
+const activeYear = computed(() => {
+  return years.value[activeYearIndex.value] || {}
+})
+
+const progressWidth = computed(() => {
+  if (years.value.length <= 1) {
+    return '0%'
+  }
+
+  return `${(
+      activeYearIndex.value /
+      (years.value.length - 1)
+    ) * 100
+    }%`
+})
+
 let timelineTimer = null
 
-onMounted(() => {
+function startTimeline() {
+  clearInterval(timelineTimer)
+
   timelineTimer = setInterval(() => {
-    activeYearIndex.value =
-      activeYearIndex.value >= years.length - 1
-        ? 0
-        : activeYearIndex.value + 1
-  }, 1200)
+    if (!years.value.length) {
+      return
+    }
+
+    activeYearIndex.value = activeYearIndex.value >= years.value.length - 1 ? 0 : activeYearIndex.value + 1
+  }, timeline.value?.animation_interval_ms ?? 1200)
+}
+
+onMounted(() => {
+  startTimeline()
 })
 
 onUnmounted(() => {
@@ -35,13 +69,13 @@ onUnmounted(() => {
 
 <template>
   <section class="timeline-section">
-    <div class="timeline-inner">
+    <div class="page-container">
 
       <!-- Heading -->
       <div class="timeline-heading">
         <div>
           <p class="eyebrow">
-            TODAY → FUTURE
+            {{ timeline.eyebrow }}
           </p>
 
           <h2>
@@ -51,28 +85,26 @@ onUnmounted(() => {
         </div>
 
         <p class="heading-description">
-          Start with current conditions, then move through
-          projected years to explore how Population, Housing
-          and Climate may change across Greater Melbourne.
+          {{ timeline.description }}
         </p>
       </div>
 
       <!-- Timeline panel -->
       <div class="timeline-panel">
-        <div class="timeline-panel-top">
+        <div class="timeline-summary">
           <div>
-            <span class="panel-label">
+            <span class="summary-label">
               LIVEABILITY TIMELINE
             </span>
 
             <strong>
-              {{ years[activeYearIndex].value }}
+              {{ activeYear.year }}
             </strong>
           </div>
 
           <span class="active-status">
             {{
-              activeYearIndex === 0
+              activeYear.type === 'current'
                 ? 'CURRENT CONDITIONS'
                 : 'PROJECTED CONDITIONS'
             }}
@@ -82,18 +114,18 @@ onUnmounted(() => {
         <div class="year-timeline">
           <div class="timeline-line">
             <div class="timeline-progress" :style="{
-              width: `${(activeYearIndex / (years.length - 1)) * 100}%`,
+              width: progressWidth,
             }"></div>
           </div>
 
-          <div v-for="(year, index) in years" :key="year.value" class="year-point" :class="{
+          <div v-for="(year, index) in years" :key="year.year" class="year-point" :class="{
             reached: index <= activeYearIndex,
             active: index === activeYearIndex,
           }">
             <span class="year-dot"></span>
 
             <strong>
-              {{ year.value }}
+              {{ year.year }}
             </strong>
 
             <small>
@@ -101,63 +133,25 @@ onUnmounted(() => {
             </small>
           </div>
         </div>
-
-        <p class="projection-note">
-          Future years show projected conditions and should
-          not be interpreted as guaranteed outcomes.
-        </p>
       </div>
 
-      <!-- Entry options -->
+      <!-- Actions -->
       <div class="journey-grid">
-        <RouterLink to="/today" class="journey-card">
-          <div class="journey-icon">
-            01
-          </div>
+        <RouterLink v-for="action in actions" :key="action.order" :to="action.route" class="journey-card">
+          <span class="journey-number">
+            {{ String(action.order) .padStart(2, '0') }}
+          </span>
 
           <div class="journey-content">
             <span class="journey-label">
-              MELBOURNE TODAY
+              {{ action.eyebrow }}
             </span>
 
             <h3>
-              Explore current conditions
+              {{ action.label }}
+              <span aria-hidden="true"> → </span>
             </h3>
-
-            <p>
-              Compare Greater Melbourne areas using
-              current Population, Housing and Climate data.
-            </p>
           </div>
-
-          <span class="journey-arrow" aria-hidden="true">
-            →
-          </span>
-        </RouterLink>
-
-        <RouterLink to="/projection" class="journey-card">
-          <div class="journey-icon">
-            02
-          </div>
-
-          <div class="journey-content">
-            <span class="journey-label">
-              FUTURE MELBOURNE
-            </span>
-
-            <h3>
-              Explore projected change
-            </h3>
-
-            <p>
-              Move between future years and see how
-              liveability conditions may evolve.
-            </p>
-          </div>
-
-          <span class="journey-arrow" aria-hidden="true">
-            →
-          </span>
         </RouterLink>
       </div>
 
@@ -167,17 +161,13 @@ onUnmounted(() => {
 
 <style scoped>
 .timeline-section {
-  padding: 95px 0;
+  padding: 78px 0 82px;
 
   border-top:
     1px solid var(--color-border);
-}
 
-.timeline-inner {
-  width: min(calc(100% - 112px),
-      var(--container-width));
-
-  margin: 0 auto;
+  background:
+    var(--color-bg);
 }
 
 /* ------------------------------ */
@@ -188,52 +178,66 @@ onUnmounted(() => {
   display: grid;
 
   grid-template-columns:
-    minmax(0, 0.9fr) minmax(300px, 0.55fr);
+    minmax(0, 1fr) minmax(360px, 0.72fr);
 
   align-items: end;
 
-  gap: clamp(45px, 7vw, 100px);
+  gap: clamp(50px, 7vw, 110px);
 
-  margin-bottom: 40px;
+  margin-bottom: 48px;
 }
 
 .eyebrow {
-  margin: 0 0 12px;
+  margin: 0 0 22px;
 
-  color: var(--color-primary);
+  color:
+    var(--color-primary);
 
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
+  font-size: 11px;
+  font-weight: 750;
+
+  letter-spacing: 0.16em;
 
   text-transform: uppercase;
 }
 
 .timeline-heading h2 {
+  max-width: 760px;
+
   margin: 0;
 
-  font-family: var(--font-display);
+  color:
+    var(--color-text);
 
-  font-size: clamp(36px,
-      3.6vw,
-      52px);
+  font-family:
+    var(--font-body);
 
-  line-height: 1.05;
+  font-size: clamp(44px,
+      4vw,
+      62px);
 
-  letter-spacing: -0.03em;
+  font-weight: 750;
+
+  line-height: 1.03;
+
+  letter-spacing: -0.04em;
 }
 
 .timeline-heading h2 span {
-  color: var(--color-primary);
+  display: block;
+
+  color:
+    var(--color-primary);
 }
 
 .heading-description {
-  margin: 0;
+  margin: 0 0 4px;
 
   color: var(--color-text-secondary);
 
-  font-size: 12px;
-  line-height: 1.75;
+  font-size: 15px;
+
+  line-height: 1.7;
 }
 
 /* ------------------------------ */
@@ -241,7 +245,7 @@ onUnmounted(() => {
 /* ------------------------------ */
 
 .timeline-panel {
-  padding: 26px 30px 24px;
+  padding: 30px 34px 34px;
 
   border:
     1px solid var(--color-border);
@@ -251,56 +255,62 @@ onUnmounted(() => {
 
   background:
     var(--color-surface);
+
+  box-shadow:
+    var(--shadow-sm);
 }
 
-.timeline-panel-top {
+.timeline-summary {
+  margin-bottom: 36px;
+
   display: flex;
 
   align-items: center;
   justify-content: space-between;
 
   gap: 20px;
-
-  margin-bottom: 34px;
 }
 
-.timeline-panel-top>div {
+.timeline-summary>div {
   display: flex;
 
   align-items: baseline;
 
-  gap: 12px;
+  gap: 14px;
 }
 
-.panel-label {
-  color: var(--color-text-secondary);
+.summary-label {
+  color:
+    var(--color-text-secondary);
 
-  font-size: 8px;
-  font-weight: 700;
+  font-size: 9px;
+  font-weight: 750;
 
   letter-spacing: 0.11em;
 }
 
-.timeline-panel-top strong {
+.timeline-summary strong {
   color: var(--color-primary);
 
-  font-family: var(--font-display);
-
-  font-size: 24px;
+  font-size: 25px;
+  font-weight: 750;
 }
 
 .active-status {
-  padding: 5px 8px;
+  padding: 6px 9px;
 
   border:
-    1px solid var(--color-border);
+    1px solid var(--color-border-strong);
 
   border-radius: 999px;
 
-  color: var(--color-text-secondary);
+  color: var(--color-primary);
 
-  font-size: 7px;
-  font-weight: 700;
+  background:
+    var(--color-primary-subtle);
+
+  font-size: 8px;
+  font-weight: 750;
 
   letter-spacing: 0.08em;
 }
@@ -365,13 +375,13 @@ onUnmounted(() => {
 }
 
 .year-dot {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
 
-  margin-bottom: 12px;
+  margin-bottom: 13px;
 
   border:
-    2px solid var(--color-border);
+    2px solid var(--color-border-strong);
 
   border-radius: 50%;
 
@@ -379,27 +389,28 @@ onUnmounted(() => {
     var(--color-surface);
 
   transition:
-    background 0.3s ease,
-    border-color 0.3s ease,
-    transform 0.3s ease,
-    box-shadow 0.3s ease;
+    background var(--transition-normal),
+    border-color var(--transition-normal),
+    transform var(--transition-normal),
+    box-shadow var(--transition-normal);
 }
 
 .year-point strong {
   color: var(--color-text-secondary);
 
-  font-size: 9px;
+  font-size: 13px;
+  font-weight: 700;
 
   transition:
-    color 0.3s ease;
+    color var(--transition-normal);
 }
 
 .year-point small {
-  margin-top: 3px;
+  margin-top: 4px;
 
   color: var(--color-muted);
 
-  font-size: 7px;
+  font-size: 9px;
 }
 
 .year-point.reached .year-dot {
@@ -412,7 +423,7 @@ onUnmounted(() => {
 
 .year-point.reached strong {
   color:
-    var(--color-primary);
+    var(--color-text);
 }
 
 .year-point.active .year-dot {
@@ -421,20 +432,13 @@ onUnmounted(() => {
 
   box-shadow:
     0 0 0 5px color-mix(in srgb,
-      var(--color-primary) 12%,
+      var(--color-primary) 13%,
       transparent);
 }
 
-.projection-note {
-  margin:
-    26px 0 0;
-
+.year-point.active strong {
   color:
-    var(--color-muted);
-
-  font-size: 8px;
-
-  text-align: center;
+    var(--color-primary);
 }
 
 /* ------------------------------ */
@@ -442,25 +446,22 @@ onUnmounted(() => {
 /* ------------------------------ */
 
 .journey-grid {
+  margin-top: 22px;
+
   display: grid;
 
   grid-template-columns:
     repeat(2, 1fr);
 
-  gap: 14px;
-
-  margin-top: 16px;
+  gap: 16px;
 }
 
 .journey-card {
-  min-height: 150px;
+  min-height: 108px;
 
-  padding: 22px;
+  padding: 24px 26px;
 
-  display: grid;
-
-  grid-template-columns:
-    auto 1fr auto;
+  display: flex;
 
   align-items: center;
 
@@ -475,49 +476,31 @@ onUnmounted(() => {
   background:
     var(--color-surface);
 
-  color: inherit;
-
-  text-decoration: none;
-
   transition:
-    transform 0.2s ease,
-    border-color 0.2s ease,
-    background 0.2s ease;
+    transform var(--transition-fast),
+    border-color var(--transition-fast),
+    background var(--transition-fast);
 }
 
 .journey-card:hover {
   transform:
-    translateY(-3px);
+    translateY(-2px);
 
   border-color:
     var(--color-primary);
 
   background:
-    color-mix(in srgb,
-      var(--color-primary) 3%,
-      var(--color-surface));
+    var(--color-primary-subtle);
 }
 
-.journey-icon {
-  width: 38px;
-  height: 38px;
-
-  display: flex;
-
-  align-items: center;
-  justify-content: center;
-
-  border:
-    1px solid var(--color-border);
-
-  border-radius:
-    var(--radius-sm);
+.journey-number {
+  flex-shrink: 0;
 
   color:
     var(--color-primary);
 
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 10px;
+  font-weight: 750;
 }
 
 .journey-content {
@@ -527,53 +510,46 @@ onUnmounted(() => {
 .journey-label {
   display: block;
 
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 
   color:
     var(--color-primary);
 
-  font-size: 7px;
+  font-size: 9px;
   font-weight: 700;
 
-  letter-spacing: 0.11em;
+  letter-spacing: 0.1em;
 }
 
 .journey-content h3 {
-  margin:
-    0 0 7px;
-
-  font-family:
-    var(--font-display);
-
-  font-size: 20px;
-
-  line-height: 1.2;
-}
-
-.journey-content p {
-  max-width: 430px;
-
   margin: 0;
 
+  display: flex;
+
+  align-items: center;
+
+  gap: 8px;
+
   color:
-    var(--color-text-secondary);
+    var(--color-text);
 
-  font-size: 9px;
+  font-size: 18px;
+  font-weight: 750;
 
-  line-height: 1.6;
+  line-height: 1.25;
+
+  letter-spacing: -0.015em;
 }
 
-.journey-arrow {
+.journey-content h3 span {
   color:
     var(--color-primary);
 
-  font-size: 20px;
-
   transition:
-    transform 0.2s ease;
+    transform var(--transition-fast);
 }
 
-.journey-card:hover .journey-arrow {
+.journey-card:hover .journey-content h3 span {
   transform:
     translateX(4px);
 }
@@ -586,11 +562,11 @@ onUnmounted(() => {
   .timeline-heading {
     grid-template-columns: 1fr;
 
-    gap: 20px;
+    gap: 24px;
   }
 
   .heading-description {
-    max-width: 650px;
+    max-width: 760px;
   }
 
   .journey-grid {
@@ -600,25 +576,34 @@ onUnmounted(() => {
 
 @media (max-width: 700px) {
   .timeline-section {
-    padding: 75px 0;
+    padding: 62px 0 68px;
   }
 
-  .timeline-inner {
-    width: min(calc(100% - 40px),
-        var(--container-width));
+  .timeline-heading {
+    margin-bottom: 36px;
+  }
+
+  .timeline-heading h2 {
+    font-size: clamp(39px,
+        10vw,
+        52px);
+  }
+
+  .heading-description {
+    font-size: 14px;
   }
 
   .timeline-panel {
     padding:
-      22px 18px;
+      24px 18px 28px;
   }
 
-  .timeline-panel-top {
+  .timeline-summary {
     align-items: flex-start;
 
     flex-direction: column;
 
-    gap: 8px;
+    gap: 9px;
   }
 
   .year-timeline {
@@ -626,25 +611,14 @@ onUnmounted(() => {
 
     grid-template-columns:
       repeat(7,
-        minmax(80px, 1fr));
+        minmax(82px, 1fr));
 
-    padding-bottom: 8px;
+    padding-bottom: 10px;
   }
 
   .timeline-line {
-    left: 42px;
-    right: 42px;
-  }
-
-  .journey-card {
-    grid-template-columns:
-      auto 1fr;
-
-    min-height: auto;
-  }
-
-  .journey-arrow {
-    display: none;
+    left: 45px;
+    right: 45px;
   }
 }
 
@@ -654,7 +628,7 @@ onUnmounted(() => {
   .year-dot,
   .year-point strong,
   .journey-card,
-  .journey-arrow {
+  .journey-content h3 span {
     transition: none;
   }
 }

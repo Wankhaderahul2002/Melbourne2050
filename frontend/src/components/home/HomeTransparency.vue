@@ -1,98 +1,62 @@
+<script setup>
+import { computed } from 'vue'
+
+const props = defineProps({
+  home: {
+    type: Object,
+    required: true,
+  },
+})
+
+const transparency = computed(() => {
+  return props.home?.transparency || {}
+})
+
+const principles = computed(() => {
+  return [...(transparency.value?.principles || [])]
+    .sort((a, b) => a.order - b.order)
+})
+</script>
+
 <template>
   <section class="transparency-section">
-    <div class="transparency-inner">
+    <div class="page-container">
 
       <!-- Heading -->
       <div class="transparency-heading">
         <div>
           <p class="eyebrow">
-            DESIGNED FOR EXPLORATION
+            {{ transparency.eyebrow }}
           </p>
 
           <h2>
-            Understand the result.
+            {{ transparency.title }}
+
             <span>
-              Not just the score.
+              {{ transparency.highlighted_title }}
             </span>
           </h2>
         </div>
 
         <p class="heading-description">
-          Melbourne Liveability is designed to help you compare
-          areas and explore possibilities — not to tell you where
-          you should live.
+          {{ transparency.description }}
         </p>
       </div>
 
       <!-- Principles -->
       <div class="principles-grid">
-
-        <article class="principle">
+        <article v-for="principle in principles" :key="principle.order" class="principle" >
           <span class="principle-number">
-            01
+            {{ String(principle.order) .padStart(2, '0') }}
           </span>
 
           <div>
             <h3>
-              Open data
+              {{ principle.title }}
             </h3>
 
             <p>
-              Liveability conditions are based on data used to
-              compare Greater Melbourne areas consistently.
-            </p>
-          </div>
-        </article>
-
-        <article class="principle">
-          <span class="principle-number">
-            02
-          </span>
-
-          <div>
-            <h3>
-              Transparent scoring
-            </h3>
-
-            <p>
-              Population, Housing and Climate remain visible so
-              you can understand what contributes to the overall
-              Liveability Score.
-            </p>
-          </div>
-        </article>
-
-        <article class="principle">
-          <span class="principle-number">
-            03
-          </span>
-
-          <div>
-            <h3>
-              Your priorities
-            </h3>
-
-            <p>
-              The overall score responds to how important each
-              liveability factor is to you.
-            </p>
-          </div>
-        </article>
-
-        <article class="principle">
-          <span class="principle-number">
-            04
-          </span>
-
-          <div>
-            <h3>
-              Missing data stays visible
-            </h3>
-
-            <p>
-              Areas with incomplete data are clearly shown as
-              No data rather than being assigned a misleading
-              score of zero.
+              {{ principle.description }}
             </p>
           </div>
         </article>
@@ -105,11 +69,10 @@
         </span>
 
         <p>
-          Liveability is personal. Use these results as a way to
-          <strong>
-            explore and compare areas alongside the underlying
-            conditions and your own circumstances.
-          </strong>
+          Liveability is personal. Use these results
+          to explore and compare areas alongside the
+          underlying conditions and your own
+          circumstances.
         </p>
       </div>
     </div>
@@ -118,20 +81,13 @@
 
 <style scoped>
 .transparency-section {
-  padding: 72px 0 76px;
+  padding: 78px 0 82px;
 
   border-top:
     1px solid var(--color-border);
 
   background:
-    var(--color-surface-dark);
-}
-
-.transparency-inner {
-  width: min(calc(100% - 112px),
-      var(--container-width));
-
-  margin: 0 auto;
+    var(--color-surface-soft);
 }
 
 /* -------------------------------- */
@@ -142,44 +98,50 @@
   display: grid;
 
   grid-template-columns:
-    minmax(0, 1fr) minmax(300px, 0.6fr);
+    minmax(0, 1fr)
+    minmax(360px, 0.72fr);
 
   align-items: end;
 
-  gap: clamp(45px,
-      7vw,
-      100px);
+  gap: clamp(50px,
+    7vw,
+    110px);
 
-  margin-bottom: 38px;
+  margin-bottom: 46px;
 }
 
 .eyebrow {
-  margin: 0 0 12px;
+  margin: 0 0 22px;
 
   color:
     var(--color-primary);
 
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 750;
 
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
 
   text-transform: uppercase;
 }
 
 .transparency-heading h2 {
+  max-width: 800px;
+
   margin: 0;
+  color: var(--color-text);
 
   font-family:
-    var(--font-display);
+    var(--font-body);
 
-  font-size: clamp(38px,
-      3.6vw,
-      52px);
+  font-size: clamp(44px,
+    4vw,
+    62px);
 
-  line-height: 1.05;
+  font-weight: 750;
 
-  letter-spacing: -0.03em;
+  line-height: 1.03;
+
+  letter-spacing: -0.04em;
 }
 
 .transparency-heading h2 span {
@@ -190,12 +152,12 @@
 }
 
 .heading-description {
-  margin: 0;
+  margin: 0 0 4px;
 
   color:
     var(--color-text-secondary);
 
-  font-size: 14px;
+  font-size: 15px;
 
   line-height: 1.7;
 }
@@ -210,24 +172,29 @@
   grid-template-columns:
     repeat(2, minmax(0, 1fr));
 
-  border-top:
+  overflow: hidden;
+
+  border:
     1px solid var(--color-border);
 
-  border-left:
-    1px solid var(--color-border);
+  border-radius:
+    var(--radius-md);
+
+  background:
+    var(--color-surface);
 }
 
 .principle {
-  min-height: 150px;
+  min-height: 165px;
 
-  padding: 26px;
+  padding: 30px;
 
   display: grid;
 
   grid-template-columns:
-    34px 1fr;
+    38px 1fr;
 
-  gap: 17px;
+  gap: 18px;
 
   border-right:
     1px solid var(--color-border);
@@ -236,14 +203,20 @@
     1px solid var(--color-border);
 
   transition:
-    background 0.2s ease;
+    background var(--transition-fast);
+}
+
+.principle:nth-child(even) {
+  border-right: 0;
+}
+
+.principle:nth-last-child(-n + 2) {
+  border-bottom: 0;
 }
 
 .principle:hover {
   background:
-    color-mix(in srgb,
-      var(--color-primary) 4%,
-      transparent);
+    var(--color-primary-subtle);
 }
 
 .principle-number {
@@ -251,23 +224,26 @@
     var(--color-primary);
 
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 750;
 
   letter-spacing: 0.1em;
 }
 
 .principle h3 {
-  margin: 0 0 9px;
+  margin: 0 0 10px;
 
   color:
     var(--color-text);
 
   font-family:
-    var(--font-display);
+    var(--font-body);
 
   font-size: 21px;
+  font-weight: 750;
 
   line-height: 1.2;
+
+  letter-spacing: -0.02em;
 }
 
 .principle p {
@@ -278,7 +254,7 @@
   color:
     var(--color-text-secondary);
 
-  font-size: 12px;
+  font-size: 13px;
 
   line-height: 1.7;
 }
@@ -292,7 +268,7 @@
 
   margin: 26px auto 0;
 
-  padding: 15px 18px;
+  padding: 16px 18px;
 
   display: flex;
 
@@ -311,8 +287,8 @@
 }
 
 .message-icon {
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
 
   flex-shrink: 0;
 
@@ -330,7 +306,7 @@
     var(--color-primary);
 
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 750;
 }
 
 .transparency-message p {
@@ -339,14 +315,9 @@
   color:
     var(--color-text-secondary);
 
-  font-size: 11px;
+  font-size: 12px;
 
   line-height: 1.65;
-}
-
-.transparency-message strong {
-  color:
-    var(--color-text);
 }
 
 /* -------------------------------- */
@@ -357,40 +328,56 @@
   .transparency-heading {
     grid-template-columns: 1fr;
 
-    gap: 22px;
+    gap: 24px;
   }
 
   .heading-description {
-    max-width: 650px;
+    max-width: 760px;
   }
 
   .principles-grid {
     grid-template-columns: 1fr;
   }
+
+  .principle,
+  .principle:nth-child(even),
+  .principle:nth-last-child(-n + 2) {
+    border-right: 0;
+
+    border-bottom:
+      1px solid var(--color-border);
+  }
+
+  .principle:last-child {
+    border-bottom: 0;
+  }
 }
 
 @media (max-width: 700px) {
   .transparency-section {
-    padding: 60px 0 68px;
+    padding: 62px 0 68px;
   }
 
-  .transparency-inner {
-    width: min(calc(100% - 40px),
-        var(--container-width));
+  .transparency-heading {
+    margin-bottom: 36px;
   }
 
   .transparency-heading h2 {
-    font-size: 38px;
+    font-size: clamp(
+      39px,
+      10vw,
+      52px
+    );
   }
 
   .heading-description {
-    font-size: 13px;
+    font-size: 14px;
   }
 
   .principle {
     min-height: auto;
 
-    padding: 22px;
+    padding: 24px;
   }
 
   .principle p {

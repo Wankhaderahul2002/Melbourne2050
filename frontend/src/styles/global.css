@@ -8,20 +8,27 @@
 
 html {
   scroll-behavior: smooth;
+  background: var(--color-bg);
 }
 
 body {
   margin: 0;
   min-width: 320px;
+  min-height: 100vh;
 
   background: var(--color-bg);
   color: var(--color-text);
 
   font-family: var(--font-body);
+  font-size: 16px;
   line-height: 1.5;
 
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+#app {
+  min-height: 100vh;
 }
 
 button,
@@ -41,6 +48,10 @@ a {
   text-decoration: none;
 }
 
+button {
+  cursor: pointer;
+}
+
 img,
 video,
 svg {
@@ -48,21 +59,157 @@ svg {
   max-width: 100%;
 }
 
-button {
-  cursor: pointer;
+/* -------------------------------------------------------
+ * TYPOGRAPHY
+ * ----------------------------------------------------- */
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin-top: 0;
 }
 
-.page-container {
-  width: min(calc(100% - 64px), var(--container-width));
-  margin-inline: auto;
+h1,
+h2,
+h3 {
+  color: var(--color-text);
+}
+
+p {
+  color: var(--color-text-secondary);
 }
 
 .display-font {
   font-family: var(--font-display);
 }
 
+/* -------------------------------------------------------
+ * PAGE LAYOUT
+ * ----------------------------------------------------- */
+
+.page-container {
+  width: min(calc(100% - 112px), var(--container-width));
+
+  margin-inline: auto;
+}
+
+/* -------------------------------------------------------
+ * COMMON SECTION PATTERNS
+ * ----------------------------------------------------- */
+
+.section {
+  padding: 80px 0;
+}
+
+.section-eyebrow {
+  margin: 0 0 12px;
+
+  color: var(--color-primary);
+
+  font-size: 11px;
+  font-weight: 700;
+
+  letter-spacing: 0.14em;
+
+  text-transform: uppercase;
+}
+
+.section-heading {
+  margin: 0;
+
+  font-family: var(--font-display);
+
+  font-size: clamp(40px, 4vw, 58px);
+  font-weight: 700;
+
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+
+.section-heading span {
+  color: var(--color-primary);
+}
+
+.section-description {
+  max-width: 720px;
+
+  margin: 18px 0 0;
+
+  color: var(--color-text-secondary);
+
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* -------------------------------------------------------
+ * COMMON SURFACE
+ * ----------------------------------------------------- */
+
+.surface-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+
+  background: var(--color-surface);
+
+  box-shadow: var(--shadow-sm);
+}
+
+/* -------------------------------------------------------
+ * ACCESSIBILITY
+ * ----------------------------------------------------- */
+
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+
+  outline-offset: 3px;
+}
+
+::selection {
+  background: var(--color-primary-soft);
+
+  color: var(--color-text);
+}
+
+/* -------------------------------------------------------
+ * RESPONSIVE
+ * ----------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .page-container {
+    width: min(calc(100% - 64px), var(--container-width));
+  }
+
+  .section {
+    padding: 68px 0;
+  }
+}
+
 @media (max-width: 700px) {
   .page-container {
     width: min(calc(100% - 40px), var(--container-width));
+  }
+
+  .section {
+    padding: 58px 0;
+  }
+
+  .section-heading {
+    font-size: clamp(36px, 10vw, 48px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
