@@ -10,8 +10,10 @@ defineProps({
 <template>
   <header class="navbar">
     <div class="navbar-inner">
-      <RouterLink to="/" class="brand"> {{ projectName }} </RouterLink>
-
+      <RouterLink to="/" class="brand">
+        <img src="/ProjectLogo.png" alt="" class="brand-logo" />
+        <span>{{ projectName }}</span>
+      </RouterLink>
       <nav class="nav-links" aria-label="Main navigation">
         <RouterLink to="/"> Home </RouterLink>
         <RouterLink to="/today"> Today </RouterLink>
@@ -49,15 +51,23 @@ defineProps({
 }
 
 .brand {
-  flex-shrink: 0;
-  color: var(--color-text);
-
-  font-family: var(--font-body);
-  font-size: 16px;
-  font-weight: 750;
-
-  letter-spacing: -0.025em;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
   text-decoration: none;
+  color: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.brand-logo {
+  display: block;
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .nav-links {
