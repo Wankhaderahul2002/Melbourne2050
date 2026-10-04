@@ -23,6 +23,16 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+
+  compareAreaA: {
+    type: Object,
+    default: null,
+  },
+
+  compareAreaB: {
+    type: Object,
+    default: null,
+  },
 })
 
 const emit = defineEmits(['area-selected'])
@@ -32,6 +42,10 @@ const mapContainer = ref(null)
 let map = null
 let mapLoaded = false
 let hoverPopup = null
+
+let compareMarkerA = null
+let compareMarkerB = null
+
 
 const FACTORS = [
   {
@@ -64,22 +78,27 @@ const FACTORS = [
 
 function getAreaCode(item) {
   return String(
-    item?.sa2_code ??
-    item?.properties?.sa2_code ??
-    item?.id ??
-    '',
+    item?.sa2_code
+    ?? item?.sa2Code
+    ?? item?.areaCode
+    ?? item?.properties?.sa2_code
+    ?? item?.properties?.asgs_code
+    ?? item?.id
+    ?? '',
   )
 }
 
+
 function getSelectedAreaCode() {
-  return String(
-    props.selectedArea?.sa2_code ??
-    props.selectedArea?.sa2Code ??
-    props.selectedArea?.areaCode ??
-    props.selectedArea?.properties
-      ?.sa2_code ??
-    '',
-  )
+  return getAreaCode(props.selectedArea)
+}
+
+function getCompareAreaACode() {
+  return getAreaCode(props.compareAreaA)
+}
+
+function getCompareAreaBCode() {
+  return getAreaCode(props.compareAreaB)
 }
 
 function formatScore(value) {
@@ -208,28 +227,23 @@ function buildScoredGeoJson() {
   }
 }
 
-//  SELECTED AREA HIGHLIGHT
 
-function updateSelectedAreaHighlight() {
-  if (
-    !map ||
-    !mapLoaded ||
-    !map.getLayer('liveability-selected-outline')
-  ) {
+function setAreaLayerFilter(layerId, areaCode,) {
+  if (!map || !mapLoaded || !map.getLayer(layerId)) {
     return
   }
 
-  map.setFilter(
-    'liveability-selected-outline',
-    [
-      '==',
-      ['get', 'sa2_code'],
-      getSelectedAreaCode(),
-    ],
-  )
+  map.setFilter(layerId, ['==', ['get', 'sa2_code'], areaCode || ''])
 }
 
-//  FOCUS / ZOOM SELECTED AREA
+function updateSelectedAreaHighlight() {
+  setAreaLayerFilter('liveability-selected-outline', getSelectedAreaCode())
+}
+
+function updateCompareAreaHighlights() {
+  setAreaLayerFilter('liveability-compare-a-outline', getCompareAreaACode())
+  setAreaLayerFilter('liveability-compare-b-outline', getCompareAreaBCode())
+}
 
 function addCoordinatesToBounds(coordinates, bounds) {
   if (!Array.isArray(coordinates)) {
@@ -243,6 +257,101 @@ function addCoordinatesToBounds(coordinates, bounds) {
 
   for (const coordinate of coordinates) {
     addCoordinatesToBounds(coordinate, bounds)
+  }
+}
+
+function getAreaFeature(sa2Code) {
+  if (!sa2Code || !props.areas?.features) {
+    return null
+  }
+
+  return (
+    props.areas.features.find((item) =>
+      getAreaCode(item) === String(sa2Code)) ?? null
+  )
+}
+
+
+function getAreaBounds(sa2Code) {
+  const feature = getAreaFeature(sa2Code)
+
+  if (!feature?.geometry) {
+    return null
+  }
+
+  const bounds = new mapboxgl.LngLatBounds()
+
+  addCoordinatesToBounds(feature.geometry.coordinates, bounds)
+
+  if (bounds.isEmpty()) {
+    return null
+  }
+
+  return bounds
+}
+
+
+function getAreaCentre(sa2Code) {
+  const bounds = getAreaBounds(sa2Code)
+  if (!bounds) {
+    return null
+  }
+
+  return bounds.getCenter()
+}
+
+function createCompareMarkerElement(label, type, areaName) {
+  const element = document.createElement('div')
+  element.className = `compare-map-marker compare-map-marker--${type}`
+  element.textContent = label
+  element.setAttribute('aria-label', `${label}: ${areaName}`)
+  element.title = `${label} · ${areaName}`
+
+  return element
+}
+
+
+function removeCompareMarkers() {
+  compareMarkerA?.remove()
+  compareMarkerB?.remove()
+
+  compareMarkerA = null
+  compareMarkerB = null
+}
+
+
+function updateCompareMarkers() {
+  if (!map || !mapLoaded) {
+    return
+  }
+
+  removeCompareMarkers()
+  const areaACode = getCompareAreaACode()
+  const areaBCode = getCompareAreaBCode()
+
+  if (areaACode) {
+    const centre = getAreaCentre(areaACode)
+
+    if (centre) {
+      const element = createCompareMarkerElement('A', 'a', props.compareAreaA?.name ?? 'Area A')
+
+      compareMarkerA = new mapboxgl.Marker({ element, anchor: 'center', })
+        .setLngLat(centre)
+        .addTo(map)
+    }
+  }
+
+  if (areaBCode) {
+    const centre = getAreaCentre(areaBCode)
+
+    if (centre) {
+      const element = createCompareMarkerElement('B', 'b', props.compareAreaB?.name ?? 'Area B')
+
+      compareMarkerB =
+        new mapboxgl.Marker({ element, anchor: 'center' })
+          .setLngLat(centre)
+          .addTo(map)
+    }
   }
 }
 
@@ -265,24 +374,12 @@ function getFocusPadding() {
 }
 
 function focusSelectedArea(sa2Code) {
-  if (!map || !mapLoaded || !sa2Code || !props.areas?.features) {
+  if (!map || !mapLoaded || !sa2Code) {
     return
   }
 
-  const feature =
-    props.areas.features.find((item) =>
-      getAreaCode(item) === String(sa2Code),
-    )
-
-  if (!feature?.geometry) {
-    return
-  }
-
-  const bounds = new mapboxgl.LngLatBounds()
-
-  addCoordinatesToBounds(feature.geometry.coordinates, bounds)
-
-  if (bounds.isEmpty()) {
+  const bounds = getAreaBounds(sa2Code)
+  if (!bounds) {
     return
   }
 
@@ -530,6 +627,9 @@ function addAreaLayers() {
     existingSource.setData(geoJson)
 
     updateSelectedAreaHighlight()
+    updateCompareAreaHighlights()
+    updateCompareMarkers()
+
     return
   }
 
@@ -656,7 +756,40 @@ function addAreaLayers() {
     },
   })
 
-  //  EVENTS
+  /* COMPARE AREA A */
+
+  map.addLayer({
+    id: 'liveability-compare-a-outline',
+    type: 'line',
+    source: 'liveability-areas',
+
+    filter: ['==', ['get', 'sa2_code'], ''],
+
+    paint: {
+      'line-color': '#1a6459',
+      'line-width': 5,
+      'line-opacity': 1,
+    },
+  })
+
+
+  /* COMPARE AREA B */
+
+  map.addLayer({
+    id: 'liveability-compare-b-outline',
+    type: 'line',
+    source: 'liveability-areas',
+
+    filter: ['==', ['get', 'sa2_code'], ''],
+
+    paint: {
+      'line-color': '#55778c',
+      'line-width': 5,
+      'line-opacity': 1,
+      'line-dasharray': [1.3, 0.8],
+    },
+  })
+
 
   map.on(
     'mouseenter',
@@ -774,6 +907,8 @@ function addAreaLayers() {
   )
 
   updateSelectedAreaHighlight()
+  updateCompareAreaHighlights()
+  updateCompareMarkers()
 }
 
 //  MAP INITIALISATION
@@ -847,14 +982,7 @@ watch(
 
 watch(
   () =>
-    String(
-      props.selectedArea?.sa2_code ??
-      props.selectedArea?.sa2Code ??
-      props.selectedArea?.areaCode ??
-      props.selectedArea?.properties
-        ?.sa2_code ??
-      '',
-    ),
+    getSelectedAreaCode(),
 
   (newCode, oldCode) => {
     updateSelectedAreaHighlight()
@@ -872,11 +1000,27 @@ watch(
   },
 )
 
-//  CLEANUP
+
+/* =========================================================
+   COMPARE WATCHER
+========================================================= */
+
+watch(
+  [
+    () => getCompareAreaACode(),
+    () => getCompareAreaBCode(),
+  ],
+
+  () => {
+    updateCompareAreaHighlights()
+    updateCompareMarkers()
+  },
+)
 
 onUnmounted(() => {
   hoverPopup?.remove()
   hoverPopup = null
+  removeCompareMarkers()
 
   map?.remove()
 
@@ -913,7 +1057,40 @@ onUnmounted(() => {
   font-family: var(--font-body);
 }
 
-/* Hover card */
+:global(.compare-map-marker) {
+  width: 30px;
+  height: 30px;
+
+  display: grid;
+  place-items: center;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  color: #ffffff;
+
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+
+  box-shadow: 0 3px 10px rgba(20, 55, 48, 0.28);
+  pointer-events: none;
+  user-select: none;
+}
+
+
+:global(.compare-map-marker--a) {
+  background: #1a6459;
+}
+
+
+:global(.compare-map-marker--b) {
+  background: #55778c;
+}
+
+
+/* =========================================================
+   HOVER CARD
+========================================================= */
 
 :global(.mapboxgl-popup-content) {
   min-width: 260px;
@@ -1034,9 +1211,11 @@ onUnmounted(() => {
   color: #c55a5a;
 }
 
+
 :global(.hover-card-total.medium) {
   color: #b7791f;
 }
+
 
 :global(.hover-card-total.high) {
   color: #287460;
@@ -1063,6 +1242,12 @@ onUnmounted(() => {
 
   :global(.mapboxgl-popup-content) {
     min-width: 220px;
+  }
+
+  :global(.compare-map-marker) {
+    width: 27px;
+    height: 27px;
+    font-size: 10px;
   }
 }
 </style>
