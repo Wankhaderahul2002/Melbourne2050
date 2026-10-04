@@ -16,9 +16,20 @@ const props = defineProps({
     type: Number,
     required: true,
   },
+
+  context: {
+    type: String,
+    default: 'selected',
+    validator: (value) => ['selected', 'compare'].includes(value),
+  },
+
+  slotLabel: {
+    type: String,
+    default: '',
+  },
 })
 
-const emit = defineEmits(['close',])
+const emit = defineEmits(['close', 'compare'])
 
 const expanded = ref(true)
 
@@ -57,7 +68,22 @@ const areaName = computed(() =>
   props.area?.name ?? props.area?.properties?.name ?? 'Selected Area',
 )
 
-//  OVERALL SCORE
+
+/* =========================================================
+   DISPLAY CONTEXT
+========================================================= */
+
+const eyebrowLabel = computed(() => {
+  if (props.context === 'compare' && props.slotLabel) {
+    return `AREA ${props.slotLabel}`
+  }
+  return 'SELECTED AREA'
+})
+
+
+/* =========================================================
+   OVERALL SCORE
+========================================================= */
 
 const score = computed(() => {
   const value = props.area?.liveability_score
@@ -158,15 +184,25 @@ function getFactorCategory(value) {
 }
 
 function closeCard() { emit('close') }
+
+
+function compareArea() {
+  if (!props.area) {
+    return
+  }
+  emit('compare', props.area)
+}
 </script>
 
 <template>
-  <section v-if="area" class="selected-area-card" :class="{ 'selected-area-card--expanded': expanded, }">
+  <section v-if="area" class="selected-area-card"
+    :class="{ 'selected-area-card--expanded': expanded, 'selected-area-card--compare': context === 'compare' }">
+    <!-- HEADER -->
 
     <header class="area-header">
       <div class="area-heading">
         <span class="area-eyebrow">
-          SELECTED AREA
+          {{ eyebrowLabel }}
         </span>
 
         <strong class="area-name">
@@ -201,16 +237,17 @@ function closeCard() { emit('close') }
         </div>
       </div>
 
-      <!-- ACTIONS -->
+      <!-- HEADER ACTIONS -->
 
       <div class="header-actions">
-        <button type="button" class="header-action" :aria-label="expanded ? 'Collapse area details' : 'Expand area details'
-          " :title="expanded ? 'Collapse' : 'Expand'" @click=" expanded = !expanded">
+        <button type="button" class="header-action"
+          :aria-label="expanded ? 'Collapse area details' : 'Expand area details'"
+          :title="expanded ? 'Collapse' : 'Expand'" @click="expanded = !expanded">
           {{ expanded ? '⌄' : '⌃' }}
         </button>
 
-        <button type="button" class="header-action close-button " aria-label="Close selected area" title="Close"
-          @click="closeCard">
+        <button v-if="context !== 'compare'" type="button" class="header-action close-button"
+          aria-label="Close selected area" title="Close" @click="closeCard">
           ×
         </button>
       </div>
@@ -316,6 +353,20 @@ function closeCard() { emit('close') }
         this area.
       </div>
 
+      <!-- COMPARE -->
+      <div v-if="context !== 'compare'" class="compare-section">
+        <button type="button" class="compare-button" :aria-label="`Compare ${areaName} with another area`"
+          @click="compareArea">
+          <span class="compare-icon" aria-hidden="true">
+            ⇄
+          </span>
+          <span>
+            Compare this area
+          </span>
+        </button>
+      </div>
+
+
       <!-- FOOTER -->
 
       <p class="area-note">
@@ -345,6 +396,13 @@ function closeCard() { emit('close') }
 
   backdrop-filter: blur(10px);
 }
+
+/* COMPARE CONTEXT */
+.selected-area-card--compare {
+  width: 100%;
+  max-width: none;
+}
+
 
 /* HEADER */
 
@@ -457,7 +515,8 @@ function closeCard() { emit('close') }
   color: #6b4bd1;
 }
 
-/* CIRCULAR OVERALL SCORE */
+
+/* SCORE RING */
 
 .header-score {
   flex-shrink: 0;
@@ -514,6 +573,7 @@ function closeCard() { emit('close') }
   font-size: 20px;
   font-weight: 800;
 }
+
 
 .score-ring-inner span {
   margin-top: 3px;
@@ -901,6 +961,60 @@ function closeCard() { emit('close') }
   line-height: 1.5;
 }
 
+/* COMPARE */
+
+.compare-section {
+  padding: 0 14px 14px;
+}
+
+
+.compare-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+
+  padding: 9px 14px;
+  border: 1px solid rgba(26, 100, 89, 0.28);
+  border-radius: 9px;
+
+  background: #edf7f4;
+  color: var(--color-primary);
+  font-family: inherit;
+
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+
+.compare-button:hover,
+.compare-button:focus-visible {
+  border-color: var(--color-primary);
+  background: #e3f2ed;
+  outline: none;
+}
+
+
+.compare-button:active {
+  transform: translateY(1px);
+}
+
+.compare-icon {
+  font-size: 15px;
+
+  line-height: 1;
+}
+
+
 /* FOOTER */
 
 .area-note {
@@ -927,6 +1041,12 @@ function closeCard() { emit('close') }
       min(340px,
         calc(100vw - 28px));
   }
+
+  .selected-area-card--compare {
+    width: 100%;
+    max-width: none;
+  }
+
 
   .area-header {
     gap: 7px;

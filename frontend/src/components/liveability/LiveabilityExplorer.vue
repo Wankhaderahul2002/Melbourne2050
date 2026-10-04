@@ -7,6 +7,8 @@ import TopRecommendedAreas from '@/components/liveability/TopRecommendedAreas.vu
 import SelectedAreaCard from '@/components/liveability/SelectedAreaCard.vue'
 import LiveabilityGuide from '@/components/liveability/LiveabilityGuide.vue'
 import ProjectionYear from '@/components/liveability/ProjectionYear.vue'
+import CompareTray from '@/components/liveability/CompareTray.vue'
+import ComparePanel from '@/components/liveability/ComparePanel.vue'
 
 import { getLiveabilityConfig, getLiveabilityAreas, getLiveabilityScores, getLiveabilityInfo, } from '@/services/liveability'
 import { applyLiveabilityScores, applyRecommendedRanking, } from '@/utils/liveabilityScore'
@@ -50,6 +52,14 @@ const supportedYears = ref([])
 const projectionYears = ref([])
 
 const selectedArea = ref(null)
+
+const compareMode = ref(false)
+const compareAreaA = ref(null)
+const compareAreaB = ref(null)
+const activeCompareSlot = ref(null)
+const comparePanelOpen = ref(false)
+const compareTrayExpanded = ref(false)
+
 
 const areaGeoJson = ref(null)
 
@@ -248,6 +258,33 @@ function applyActiveYearResults() {
   recalculateLiveabilityScores()
 }
 
+function getAreaCode(area) {
+  return String(
+    area?.sa2_code
+    ?? area?.sa2Code
+    ?? area?.areaCode
+    ?? area?.properties?.sa2_code
+    ?? area?.properties?.asgs_code
+    ?? '')
+}
+
+
+function resolveArea(area) {
+  if (!area) {
+    return null
+  }
+
+  const code = getAreaCode(area)
+
+  if (!code) {
+    return area
+  }
+
+  return (areaResults.value.find((item) =>
+    String(item.sa2_code) === code,) ?? area)
+}
+
+
 function getAreaMetadataMap() {
   const features = areaGeoJson.value?.features ?? []
 
@@ -308,6 +345,7 @@ function recalculateLiveabilityScores() {
   areaResults.value = applyRecommendedRanking(scoredAreas, 5)
 
   refreshSelectedArea()
+  refreshCompareAreas()
 }
 
 function isFactorActive(key) {
@@ -324,6 +362,233 @@ function toggleFactor(key) {
     ...activeFactors.value,
     key,
   ]
+}
+
+/* =========================================================
+   COMPARE HELPERS
+========================================================= */
+
+function getNextEmptyCompareSlot() {
+  if (!compareAreaA.value) {
+    return 'A'
+  }
+
+  if (!compareAreaB.value) {
+    return 'B'
+  }
+
+  return null
+}
+
+
+function updateActiveCompareSlot() {
+  activeCompareSlot.value = getNextEmptyCompareSlot()
+}
+
+
+function isSameArea(areaOne, areaTwo,) {
+  const codeOne = getAreaCode(areaOne)
+  const codeTwo = getAreaCode(areaTwo)
+
+  if (!codeOne || !codeTwo) {
+    return false
+  }
+
+  return codeOne === codeTwo
+}
+
+
+function getCompareSlot(area) {
+  if (!area) {
+    return null
+  }
+
+  if (compareAreaA.value && isSameArea(area, compareAreaA.value,)) {
+    return 'A'
+  }
+
+  if (compareAreaB.value && isSameArea(area, compareAreaB.value,)) {
+    return 'B'
+  }
+
+  return null
+}
+
+
+function compareIsFull() {
+  return Boolean(compareAreaA.value && compareAreaB.value,)
+}
+
+
+/* =========================================================
+   COMPARE SLOT MANAGEMENT
+========================================================= */
+
+function setCompareArea(slot, area) {
+  if (!['A', 'B'].includes(slot) || !area) {
+    return false
+  }
+
+  const resolvedArea = resolveArea(area)
+
+  if (!resolvedArea) {
+    return false
+  }
+
+  if (slot === 'A' && compareAreaB.value && isSameArea(resolvedArea, compareAreaB.value,)) {
+    return false
+  }
+
+  if (slot === 'B' && compareAreaA.value && isSameArea(resolvedArea, compareAreaA.value,)) {
+    return false
+  }
+
+  compareMode.value = true
+
+  if (slot === 'A') {
+    compareAreaA.value = resolvedArea
+  } else {
+    compareAreaB.value = resolvedArea
+  }
+
+  comparePanelOpen.value = false
+  compareTrayExpanded.value = true
+
+  updateActiveCompareSlot()
+
+  if (activeCompareSlot.value) {
+    searchQuery.value = ''
+  } else {
+    searchQuery.value = resolvedArea?.name ?? ''
+  }
+
+  searchOpen.value = false
+  guideOpen.value = false
+  selectedArea.value = null
+
+  return true
+}
+
+
+function selectCompareSlot(slot) {
+  if (!['A', 'B'].includes(slot)) {
+    return
+  }
+
+  if (!compareMode.value) {
+    compareMode.value = true
+  }
+
+  activeCompareSlot.value = slot
+  comparePanelOpen.value = false
+  compareTrayExpanded.value = true
+  selectedArea.value = null
+  searchQuery.value = ''
+  searchOpen.value = false
+  guideOpen.value = false
+}
+
+
+function removeCompareArea(slot) {
+  if (!['A', 'B'].includes(slot)) {
+    return
+  }
+
+  let removedArea
+
+  if (slot === 'A') {
+    removedArea = compareAreaA.value
+    compareAreaA.value = null
+  } else {
+    removedArea = compareAreaB.value
+    compareAreaB.value = null
+  }
+
+  compareMode.value = true
+  comparePanelOpen.value = false
+  compareTrayExpanded.value = true
+  activeCompareSlot.value = slot
+
+  if (selectedArea.value && removedArea && isSameArea(selectedArea.value, removedArea,)) {
+    selectedArea.value = null
+  }
+
+  searchQuery.value = ''
+  searchOpen.value = false
+  guideOpen.value = false
+}
+
+
+function startCompare(area) {
+  if (!area) {
+    return
+  }
+
+  const resolvedArea = resolveArea(area)
+
+  if (!resolvedArea) {
+    return
+  }
+
+  const existingSlot = getCompareSlot(resolvedArea,)
+
+  if (existingSlot) {
+    compareTrayExpanded.value = true
+    return
+  }
+
+  if (!compareMode.value) {
+    compareMode.value = true
+    compareAreaA.value = resolvedArea
+    compareAreaB.value = null
+    activeCompareSlot.value = 'B'
+    comparePanelOpen.value = false
+    compareTrayExpanded.value = true
+    selectedArea.value = null
+    searchQuery.value = ''
+    searchOpen.value = false
+    guideOpen.value = false
+
+    return
+  }
+
+  if (activeCompareSlot.value) {
+    setCompareArea(activeCompareSlot.value, resolvedArea)
+    return
+  }
+
+  const emptySlot = getNextEmptyCompareSlot()
+
+  if (emptySlot) {
+    setCompareArea(emptySlot, resolvedArea)
+  }
+}
+
+
+function openComparePanel() {
+  if (!compareAreaA.value || !compareAreaB.value) {
+    return
+  }
+
+  comparePanelOpen.value = true
+  compareTrayExpanded.value = false
+  activeCompareSlot.value = null
+  selectedArea.value = null
+  searchOpen.value = false
+  guideOpen.value = false
+}
+
+
+function closeCompare() {
+  compareMode.value = false
+  comparePanelOpen.value = false
+  compareAreaA.value = null
+  compareAreaB.value = null
+  activeCompareSlot.value = null
+  compareTrayExpanded.value = false
+  selectedArea.value = null
+  searchQuery.value = ''
+  searchOpen.value = false
 }
 
 const searchResults = computed(() => {
@@ -349,30 +614,119 @@ const showSearchNoResults =
     searchOpen.value && searchQuery.value.trim().length > 0 && searchResults.value.length === 0,
   )
 
-function selectSearchFeature(feature) {
+
+const searchPlaceholder = computed(() => {
+  if (compareMode.value && activeCompareSlot.value) {
+    return `Search for Area ${activeCompareSlot.value}`
+  }
+  return 'Search a Greater Melbourne area'
+})
+
+function resolveSearchFeature(feature) {
   const properties = feature?.properties ?? {}
 
   const code = String(properties.sa2_code ?? properties.asgs_code ?? feature?.id ?? '')
 
   if (!code) {
-    return
+    return null
   }
 
   const calculatedArea = areaResults.value.find(
     (area) => String(area.sa2_code) === code,
   )
 
-  selectedArea.value = calculatedArea ?? {
+  return (calculatedArea ?? {
     sa2_code: code,
     name: properties.name ?? properties.sa2_name ?? 'Selected area',
     km_from_cbd: properties.km_from_cbd ?? null,
     properties,
   }
+  )
+}
+
+function getSearchFeatureCompareSlot(feature) {
+  const area = resolveSearchFeature(feature)
+
+  return getCompareSlot(area)
+}
+
+
+function searchFeatureCompareDisabled(feature) {
+  const area = resolveSearchFeature(feature)
+
+  if (!area) {
+    return true
+  }
+
+  if (getCompareSlot(area)) {
+    return true
+  }
+
+  if (!compareMode.value) {
+    return false
+  }
+
+  if (activeCompareSlot.value || getNextEmptyCompareSlot()) {
+    return false
+  }
+
+  return compareIsFull()
+}
+
+
+function getSearchCompareLabel(feature) {
+  const area = resolveSearchFeature(feature)
+
+  const name = area?.name ?? 'this area'
+
+  const existingSlot = getCompareSlot(area)
+
+  if (existingSlot) {
+    return (`${name} is already Area ${existingSlot}`)
+  }
+
+  if (compareMode.value && compareIsFull()) {
+    return (`Remove Area A or Area B before adding ${name}`)
+  }
+
+  if (compareMode.value && activeCompareSlot.value) {
+    return (`Add ${name} as Area ${activeCompareSlot.value}`)
+  }
+
+  return (`Compare ${name} with another area`)
+}
+
+
+function selectSearchFeature(feature) {
+  const resolvedArea = resolveSearchFeature(feature,)
+
+  if (!resolvedArea) {
+    return
+  }
+
+  if (compareMode.value && activeCompareSlot.value) {
+    setCompareArea(activeCompareSlot.value, resolvedArea)
+    return
+  }
+
+  selectedArea.value = resolvedArea
 
   searchQuery.value = selectedArea.value.name
 
   searchOpen.value = false
   guideOpen.value = false
+}
+
+
+function compareSearchFeature(feature) {
+  const resolvedArea = resolveSearchFeature(feature)
+
+  if (!resolvedArea) {
+    return
+  }
+
+  startCompare(resolvedArea)
+  searchOpen.value = false
 }
 
 function handleSearchEnter() {
@@ -391,15 +745,20 @@ function handleAreaSelected(area) {
   searchOpen.value = false
 
   if (!area) {
-    selectedArea.value = null
+    if (!compareMode.value) {
+      selectedArea.value = null
+    }
     return
   }
 
-  const code = String(area.sa2_code ?? area.sa2Code ?? area.areaCode ?? area.properties?.sa2_code ?? '')
+  const resolvedArea = resolveArea(area)
 
-  const calculatedArea = areaResults.value.find((item) => String(item.sa2_code) === code)
+  if (compareMode.value && activeCompareSlot.value) {
+    setCompareArea(activeCompareSlot.value, resolvedArea)
+    return
+  }
 
-  selectedArea.value = calculatedArea ?? area
+  selectedArea.value = resolvedArea
 
   guideOpen.value = false
 }
@@ -409,8 +768,7 @@ function refreshSelectedArea() {
     return
   }
 
-  const selectedCode =
-    String(selectedArea.value.sa2_code ?? selectedArea.value.sa2Code ?? selectedArea.value.areaCode ?? selectedArea.value.properties?.sa2_code ?? '')
+  const selectedCode = getAreaCode(selectedArea.value)
 
   if (!selectedCode) {
     return
@@ -421,6 +779,32 @@ function refreshSelectedArea() {
 
   if (updated) {
     selectedArea.value = updated
+  }
+}
+
+/* =========================================================
+   REFRESH COMPARE AREAS
+========================================================= */
+
+function refreshCompareAreas() {
+  if (compareAreaA.value) {
+    const codeA = getAreaCode(compareAreaA.value)
+
+    const updatedA = areaResults.value.find((area) => String(area.sa2_code) === codeA)
+
+    if (updatedA) {
+      compareAreaA.value = updatedA
+    }
+  }
+
+  if (compareAreaB.value) {
+    const codeB = getAreaCode(compareAreaB.value)
+
+    const updatedB = areaResults.value.find((area) => String(area.sa2_code) === codeB)
+
+    if (updatedB) {
+      compareAreaB.value = updatedB
+    }
   }
 }
 
@@ -488,7 +872,8 @@ onMounted(async () => {
     <!-- MAP -->
 
     <LiveabilityMap class="exploration-map" :year="activeYear" :areas="areaGeoJson" :scores="areaResults"
-      :selected-area="selectedArea" @area-selected="handleAreaSelected" />
+      :selected-area="selectedArea" :compare-area-a="compareAreaA" :compare-area-b="compareAreaB"
+      @area-selected="handleAreaSelected" />
 
     <!-- INITIAL LOADING -->
 
@@ -533,31 +918,38 @@ onMounted(async () => {
               ⌕
             </span>
 
-            <input v-model="searchQuery" type="search" placeholder="Search a Greater Melbourne area"
-              aria-label="Search a Greater Melbourne area" autocomplete="off" @focus="
-                handleSearchFocus
-              " @input="
-                searchOpen = true
-                " @keydown.enter.prevent="
-                  handleSearchEnter
-                " @keydown.esc="
-                  searchOpen = false
-                  " />
+            <input v-model="searchQuery" type="search" :placeholder="searchPlaceholder" :aria-label="searchPlaceholder"
+              autocomplete="off" @focus="handleSearchFocus" @input="searchOpen = true"
+              @keydown.enter.prevent="handleSearchEnter" @keydown.esc="searchOpen = false">
           </div>
 
           <div v-if="searchOpen && searchResults.length > 0" class="search-results">
-            <button v-for="feature in searchResults
-              " :key="feature.properties?.sa2_code ?? feature.id
-                " type="button" class="search-result" @click="
-                  selectSearchFeature(feature)">
-              <strong>
-                {{ feature.properties?.name ?? feature.properties?.sa2_name ?? 'Greater Melbourne area' }}
-              </strong>
+            <div v-for="feature in searchResults" :key="feature.properties?.sa2_code ?? feature.id"
+              class="search-result-row">
+              <button type="button" class="search-result-main" @click="selectSearchFeature(feature)">
+                <strong>
+                  {{ feature.properties?.name ?? feature.properties?.sa2_name ?? 'Greater Melbourne area' }}
+                </strong>
 
-              <span>
-                Greater Melbourne
-              </span>
-            </button>
+                <span>
+                  Greater Melbourne
+                </span>
+              </button>
+
+              <button type="button" class="search-result-compare"
+                :class="{ 'search-result-compare--assigned': getSearchFeatureCompareSlot(feature) }"
+                :disabled="searchFeatureCompareDisabled(feature)" :aria-label="getSearchCompareLabel(feature)"
+                :title="getSearchCompareLabel(feature)" @click.stop="compareSearchFeature(feature)">
+                <span v-if="getSearchFeatureCompareSlot(feature)" class="search-compare-slot"
+                  :class="`search-compare-slot--${getSearchFeatureCompareSlot(feature).toLowerCase()}`">
+                  {{ getSearchFeatureCompareSlot(feature) }}
+                </span>
+
+                <span v-else class="search-compare-icon" aria-hidden="true">
+                  ⇄
+                </span>
+              </button>
+            </div>
           </div>
 
           <div v-else-if="showSearchNoResults" class="search-results search-no-results">
@@ -606,7 +998,13 @@ onMounted(async () => {
           </section>
 
           <TopRecommendedAreas :areas="areaResults" :year="activeYear" :selected-area="selectedArea"
-            @area-selected="handleAreaSelected" />
+            :compare-area-a="compareAreaA" :compare-area-b="compareAreaB" :compare-mode="compareMode"
+            :active-compare-slot="activeCompareSlot" @area-selected="handleAreaSelected" @compare-area="startCompare" />
+
+          <CompareTray v-model:expanded="compareTrayExpanded" :area-a="compareAreaA" :area-b="compareAreaB"
+            :active-slot="activeCompareSlot" :compare-mode="compareMode" @close="closeCompare"
+            @compare="openComparePanel" @remove-a="removeCompareArea('A')" @remove-b="removeCompareArea('B')"
+            @select-slot="selectCompareSlot" />
         </div>
       </aside>
 
@@ -635,9 +1033,17 @@ onMounted(async () => {
         <LiveabilityGuide :year="activeYear" :info="guideInfo" :error="guideInfoError" @close=" guideOpen = false" />
       </div>
 
-      <div v-if="selectedArea" class="overlay-selected-area">
-        <SelectedAreaCard :area="selectedArea" :factors="factors" :year="activeYear" @close="selectedArea = null" />
+      <div v-if="selectedArea && !compareMode" class="overlay-selected-area">
+        <SelectedAreaCard :area="selectedArea" :factors="factors" :year="activeYear" @close="selectedArea = null"
+          @compare="startCompare" />
       </div>
+
+      <!-- COMPARE PANEL -->
+      <div v-if="comparePanelOpen && compareAreaA && compareAreaB" class="overlay-compare-panel">
+        <ComparePanel :area-a="compareAreaA" :area-b="compareAreaB" :factors="factors" :year="activeYear"
+          @close="closeCompare" @change-area="removeCompareArea" />
+      </div>
+
 
       <div class="overlay-year">
         {{ activeYear }}
@@ -648,7 +1054,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- NON-BLOCKING SCORE ERROR -->
+    <!-- SCORE ERROR -->
 
     <div v-if="!initialLoading && !blockingError && scoresError" class="score-warning">
       <span>
@@ -819,8 +1225,26 @@ onMounted(async () => {
     0 10px 26px rgba(28, 67, 61, 0.14);
 }
 
-.search-result {
+
+.search-result-row {
   width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: stretch;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.search-result-row:last-child {
+  border-bottom: 0;
+}
+
+.search-result-row:hover {
+  background:
+    #f4f9f7;
+}
+
+.search-result-main {
+  min-width: 0;
 
   display: flex;
   flex-direction: column;
@@ -832,40 +1256,90 @@ onMounted(async () => {
 
   border: 0;
 
-  border-bottom:
-    1px solid var(--color-border);
-
   background: transparent;
+
+  font-family: inherit;
 
   text-align: left;
 
   cursor: pointer;
 }
 
-.search-result:last-child {
-  border-bottom: 0;
-}
 
-.search-result:hover,
-.search-result:focus-visible {
+.search-result-main:hover,
+.search-result-main:focus-visible {
   background: #f4f9f7;
 
   outline: none;
 }
 
-.search-result strong {
+.search-result-main strong {
+  overflow: hidden;
   color:
     var(--color-text);
 
   font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.search-result span {
+.search-result-main span {
   color:
     var(--color-text-secondary);
 
   font-size: 8px;
 }
+
+
+.search-result-compare {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-primary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.search-result-compare:hover:not(:disabled),
+.search-result-compare:focus-visible:not(:disabled) {
+  background: #eaf5f2;
+  outline: none;
+}
+
+.search-result-compare:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+
+.search-compare-icon {
+  font-size: 16px;
+  font-weight: 750;
+  line-height: 1;
+}
+
+.search-compare-slot {
+  width: 25px;
+  height: 25px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.search-compare-slot--a {
+  background: #1a6459;
+}
+
+.search-compare-slot--b {
+  background: #55778c;
+}
+
 
 .search-no-results {
   padding: 12px;
@@ -1234,7 +1708,18 @@ onMounted(async () => {
   z-index: 30;
 }
 
-/* YEAR BADGE */
+/* COMPARE PANEL */
+
+.overlay-compare-panel {
+  position: absolute;
+  top: 76px;
+  right: 20px;
+  bottom: 20px;
+  pointer-events: auto;
+  z-index: 55;
+}
+
+/* YEAR */
 
 .overlay-year {
   position: absolute;
@@ -1464,6 +1949,15 @@ onMounted(async () => {
   .overlay-selected-area {
     right: 62px;
     bottom: 56px;
+  }
+
+  .overlay-compare-panel {
+    top: 72px;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    display: flex;
+    justify-content: flex-end;
   }
 
   .overlay-year {

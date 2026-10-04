@@ -16,11 +16,39 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+
+  compareAreaA: {
+    type: Object,
+    default: null,
+  },
+
+  compareAreaB: {
+    type: Object,
+    default: null,
+  },
+
+  compareMode: {
+    type: Boolean,
+    default: false,
+  },
+
+  activeCompareSlot: {
+    type: String,
+    default: null,
+
+    validator: (value) =>
+      value === null
+      || ['A', 'B'].includes(value),
+  },
 })
 
-const emit = defineEmits(['area-selected',])
+const emit = defineEmits(['area-selected', 'compare-area',])
 
 const expanded = ref(false)
+
+/* =========================================================
+   RECOMMENDED AREAS
+========================================================= */
 
 const recommendedAreas = computed(() =>
   props.areas
@@ -32,6 +60,22 @@ const recommendedAreas = computed(() =>
       (a, b) => Number(a.rank) - Number(b.rank),
     ),
 )
+
+
+/* =========================================================
+   HELPERS
+========================================================= */
+
+function getAreaCode(area) {
+  return String(
+    area?.sa2_code
+    ?? area?.sa2Code
+    ?? area?.areaCode
+    ?? area?.properties?.sa2_code
+    ?? '',
+  )
+}
+
 
 function getCategory(score) {
   if (score === null || score === undefined || !Number.isFinite(Number(score))) {
@@ -64,13 +108,96 @@ function getCategory(score) {
 }
 
 function isSelected(area) {
-  const selectedCode = String(props.selectedArea?.sa2_code ?? props.selectedArea?.sa2Code ?? '',)
+  const selectedCode = getAreaCode(props.selectedArea,)
 
-  return (selectedCode !== '' && selectedCode === String(area.sa2_code))
+  return (selectedCode !== '' && selectedCode === getAreaCode(area))
 }
+
+
+function isSameArea(areaOne, areaTwo) {
+  const codeOne = getAreaCode(areaOne)
+  const codeTwo = getAreaCode(areaTwo)
+
+  if (!codeOne || !codeTwo) {
+    return false
+  }
+
+  return codeOne === codeTwo
+}
+
+/* =========================================================
+   COMPARE HELPERS
+========================================================= */
+
+function getCompareSlot(area) {
+  if (props.compareAreaA && isSameArea(area, props.compareAreaA)) {
+    return 'A'
+  }
+
+  if (props.compareAreaB && isSameArea(area, props.compareAreaB)) {
+    return 'B'
+  }
+
+  return null
+}
+
+
+function compareIsFull() {
+  return Boolean(props.compareAreaA && props.compareAreaB)
+}
+
+
+function compareDisabled(area) {
+  if (getCompareSlot(area)) {
+    return true
+  }
+
+  if (!props.compareMode) {
+    return false
+  }
+
+  if (props.activeCompareSlot) {
+    return false
+  }
+
+  return compareIsFull()
+}
+
+
+function getCompareLabel(area) {
+  const areaName = area?.name ?? 'this area'
+  const slot = getCompareSlot(area)
+
+  if (slot) {
+    return (`${areaName} is already Area ${slot}`)
+  }
+
+  if (props.compareMode && compareIsFull()) {
+    return (`Remove Area A or Area B before adding ${areaName}`)
+  }
+
+  if (props.compareMode && props.activeCompareSlot) {
+    return (`Add ${areaName} as Area ${props.activeCompareSlot}`)
+  }
+
+  return (`Compare ${areaName} with another area`)
+}
+
+
+/* =========================================================
+   ACTIONS
+========================================================= */
 
 function selectArea(area) {
   emit('area-selected', area)
+}
+
+
+function compareArea(area) {
+  if (!area || compareDisabled(area)) {
+    return
+  }
+  emit('compare-area', area)
 }
 </script>
 
@@ -113,33 +240,56 @@ function selectArea(area) {
       </div>
 
       <div v-if="recommendedAreas.length > 0" class="ranking-list">
-        <button v-for="area in recommendedAreas" :key="area.sa2_code" type="button" class="ranking-item"
-          :class="{ 'ranking-item--selected': isSelected(area), }" @click="selectArea(area)">
-          <div class="rank-number">
-            {{ area.rank }}
-          </div>
+        <div v-for="area in recommendedAreas" :key="area.sa2_code" class="ranking-item"
+          :class="{ 'ranking-item--selected': isSelected(area), 'ranking-item--compare-a': getCompareSlot(area) === 'A', 'ranking-item--compare-b': getCompareSlot(area) === 'B' }">
+          <!-- NORMAL AREA SELECTION -->
 
-          <div class="area-main">
-            <strong>
-              {{ area.name }}
-            </strong>
+          <button type="button" class="ranking-main" :aria-label="`View ${area.name}`" @click="selectArea(area)">
+            <div class="rank-number">
+              {{ area.rank }}
+            </div>
 
-            <span>
-              {{ area.km_from_cbd ?? '—' }}
-              km from CBD
+            <div class="area-main">
+              <strong>
+                {{ area.name }}
+              </strong>
+
+              <span>
+                {{ area.km_from_cbd ?? '—' }}
+                km from CBD
+              </span>
+            </div>
+
+            <div class="score-column">
+              <strong>
+                {{ area.liveability_score ?? '—' }}
+              </strong>
+
+              <span :class="`category ${getCategory(area.liveability_score,).key}`">
+                {{ getCategory(area.liveability_score,).label }}
+              </span>
+            </div>
+          </button>
+
+
+          <!-- COMPARE ACTION -->
+
+          <button type="button" class="ranking-compare" :class="{ 'ranking-compare--assigned': getCompareSlot(area), }"
+            :disabled="compareDisabled(area)" :aria-label="getCompareLabel(area)" :title="getCompareLabel(area)"
+            @click.stop="compareArea(area)">
+            <!-- ALREADY AREA A / B -->
+
+            <span v-if="getCompareSlot(area)" class="compare-slot"
+              :class="`compare-slot--${getCompareSlot(area).toLowerCase()}`">
+              {{ getCompareSlot(area) }}
             </span>
-          </div>
 
-          <div class="score-column">
-            <strong>
-              {{ area.liveability_score ?? '—' }}
-            </strong>
-
-            <span :class="`category ${getCategory(area.liveability_score,).key}`">
-              {{ getCategory(area.liveability_score,).label }}
+            <!-- AVAILABLE FOR COMPARISON -->
+            <span v-else class="compare-icon" aria-hidden="true">
+              ⇄
             </span>
-          </div>
-        </button>
+          </button>
+        </div>
       </div>
 
       <div v-else class="ranking-empty">
@@ -198,11 +348,10 @@ function selectArea(area) {
 }
 
 .ranking-heading {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-
-  min-width: 0;
 }
 
 .ranking-icon {
@@ -294,26 +443,21 @@ function selectArea(area) {
 
   display: grid;
 
-  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 38px;
 
-  align-items: center;
+  align-items: stretch;
 
-  gap: 9px;
-
-  padding: 10px;
+  overflow: hidden;
 
   border: 1px solid transparent;
   border-radius: 9px;
 
   background: transparent;
 
-  text-align: left;
-
-  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.ranking-item:hover,
-.ranking-item:focus-visible {
+.ranking-item:hover {
   background:
     var(--color-primary-subtle, #edf7f4);
 }
@@ -324,8 +468,52 @@ function selectArea(area) {
   background: var(--color-primary-subtle, #edf7f4);
 }
 
+/* Area A / B provide persistent feedback */
+
+.ranking-item--compare-a {
+  border-left: 3px solid #1a6459;
+}
+
+
+.ranking-item--compare-b {
+  border-left: 3px solid #55778c;
+}
+
+.ranking-main {
+  min-width: 0;
+
+  display: grid;
+
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+
+  align-items: center;
+
+  gap: 9px;
+
+  padding: 10px;
+
+  border: 0;
+
+  background: transparent;
+
+  font-family: inherit;
+
+  text-align: left;
+
+  cursor: pointer;
+}
+
+
+.ranking-main:hover,
+.ranking-main:focus-visible {
+  background: rgba(237, 247, 244, 0.65);
+
+  outline: none;
+}
+
 .rank-number {
   width: 28px;
+
   height: 28px;
 
   display: grid;
@@ -334,6 +522,7 @@ function selectArea(area) {
   border-radius: 8px;
 
   background: #f0ecff;
+
   color: #6b4bd1;
 
   font-size: 11px;
@@ -402,6 +591,66 @@ function selectArea(area) {
 
 .category.no-data {
   color: var(--color-text-secondary);
+}
+
+.ranking-compare {
+  width: 38px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+
+  border: 0;
+  border-left: 1px solid var(--color-border);
+  background: transparent;
+
+  color: var(--color-primary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+
+.ranking-compare:hover:not(:disabled),
+.ranking-compare:focus-visible:not(:disabled) {
+  background: #e4f2ed;
+  outline: none;
+}
+
+
+.ranking-compare:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+
+.compare-icon {
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1;
+}
+
+
+.compare-slot {
+  width: 25px;
+  height: 25px;
+  display: grid;
+
+  place-items: center;
+
+  border-radius: 50%;
+  color: #ffffff;
+
+  font-size: 9px;
+  font-weight: 800;
+}
+
+
+.compare-slot--a {
+  background: #1a6459;
+}
+
+
+.compare-slot--b {
+  background: #55778c;
 }
 
 .ranking-empty {
