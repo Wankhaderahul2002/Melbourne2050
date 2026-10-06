@@ -24,6 +24,12 @@ from .liveability_v2_content import (
     get_liveability_v2_info,
 )
 from .liveability_v2_service import get_liveability_v2_scores
+from .liveability_v3_content import (
+    LiveabilityV3ContentError,
+    get_liveability_v3_config,
+    get_liveability_v3_info,
+)
+from .liveability_v3_service import get_liveability_v3_scores
 from .area_geojson import get_area_feature_collection
 from .models import TeamMember
 from .serializers import LiveabilityCalculationSerializer, TeamMemberSerializer
@@ -80,6 +86,14 @@ def home_v2(request):
 
 
 @api_view(["GET"])
+def home_v3(request):
+    return Response({
+        "success": True,
+        "data": get_iteration_2_home_page_content(),
+    })
+
+
+@api_view(["GET"])
 def liveability_config(request):
     factors = [
         {
@@ -122,6 +136,20 @@ def liveability_v2_config(request):
 
 
 @api_view(["GET"])
+def liveability_v3_config(request):
+    try:
+        data = get_liveability_v3_config()
+    except Exception:
+        logger.exception("Unexpected liveability v3 configuration failure")
+        return _server_error_response("Unable to load liveability configuration.")
+
+    return Response({
+        "success": True,
+        "data": data,
+    })
+
+
+@api_view(["GET"])
 def liveability_areas(request):
     return Response({
         "success": True,
@@ -135,6 +163,20 @@ def liveability_v2_areas(request):
         data = get_area_feature_collection()
     except Exception:
         logger.exception("Unexpected liveability v2 area data failure")
+        return _server_error_response("Unable to load Greater Melbourne area data.")
+
+    return Response({
+        "success": True,
+        "data": data,
+    })
+
+
+@api_view(["GET"])
+def liveability_v3_areas(request):
+    try:
+        data = get_area_feature_collection()
+    except Exception:
+        logger.exception("Unexpected liveability v3 area data failure")
         return _server_error_response("Unable to load Greater Melbourne area data.")
 
     return Response({
@@ -182,6 +224,22 @@ def liveability_v2_scores(request):
 
 
 @api_view(["GET"])
+def liveability_v3_scores(request):
+    try:
+        years = get_liveability_v3_scores()
+    except Exception:
+        logger.exception("Unexpected liveability v3 score data failure")
+        return _server_error_response("Unable to load liveability score data.")
+
+    return Response({
+        "success": True,
+        "data": {
+            "years": years,
+        },
+    })
+
+
+@api_view(["GET"])
 def liveability_v2_info(request):
     try:
         data = get_liveability_v2_info()
@@ -192,6 +250,25 @@ def liveability_v2_info(request):
         )
     except Exception:
         logger.exception("Unexpected liveability v2 information failure")
+        return _server_error_response("Unable to load liveability information.")
+
+    return Response({
+        "success": True,
+        "data": data,
+    })
+
+
+@api_view(["GET"])
+def liveability_v3_info(request):
+    try:
+        data = get_liveability_v3_info()
+    except LiveabilityV3ContentError:
+        logger.exception("Invalid liveability v3 information configuration")
+        return _server_error_response(
+            "Liveability information configuration is invalid."
+        )
+    except Exception:
+        logger.exception("Unexpected liveability v3 information failure")
         return _server_error_response("Unable to load liveability information.")
 
     return Response({
