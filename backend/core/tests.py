@@ -6,6 +6,7 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APISimpleTestCase
 
+from .about_v3_content import ABOUT_V3_CONTENT
 from .area_data import get_area_records
 from .homepage_content import (
     ITERATION_2_FACTOR_KEYS,
@@ -524,6 +525,92 @@ class HomeV3ApiTests(APISimpleTestCase):
             status.HTTP_405_METHOD_NOT_ALLOWED,
         )
         self.assertIn("details", response.data["error"])
+
+
+class AboutV3ApiTests(APISimpleTestCase):
+    def test_about_v3_endpoint_returns_success_response(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+
+    def test_about_v3_endpoint_returns_exact_contract_data(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.data["data"], ABOUT_V3_CONTENT)
+
+    def test_about_v3_endpoint_returns_all_top_level_sections(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            list(response.data["data"]),
+            [
+                "hero",
+                "why_we_built_it",
+                "data",
+                "results",
+                "project",
+                "disclaimer",
+            ],
+        )
+
+    def test_about_v3_sources_are_in_expected_order(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            [source["id"] for source in response.data["data"]["data"]["sources"]],
+            [
+                "population",
+                "population_projection",
+                "housing",
+                "environment",
+                "green_space",
+                "education",
+                "healthcare",
+                "transport",
+            ],
+        )
+
+    def test_about_v3_methodology_path_matches_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            response.data["data"]["data"]["methodology"]["path"],
+            "/methodology",
+        )
+
+    def test_about_v3_sdg_number_matches_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.data["data"]["project"]["sdg"]["number"], 11)
+
+    def test_about_v3_endpoint_rejects_post_with_standard_error_envelope(self):
+        response = self.client.post(reverse("about-v3"), {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"]["status"],
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.assertIn("details", response.data["error"])
+
+    def test_about_v3_endpoint_returns_standard_500_error(self):
+        with patch(
+            "core.views.get_about_v3_content",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"],
+            {
+                "status": status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "message": "Unable to load about page content.",
+            },
+        )
 
 
 class LiveabilityApiTests(APISimpleTestCase):
