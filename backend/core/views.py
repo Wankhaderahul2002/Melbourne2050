@@ -4,6 +4,7 @@ from rest_framework.decorators import api_view
 from rest_framework import status
 from rest_framework.response import Response
 
+from .about_v3_content import get_about_v3_content
 from .homepage_content import (
     get_home_page_content,
     get_iteration_2_home_page_content,
@@ -90,6 +91,20 @@ def home_v3(request):
     return Response({
         "success": True,
         "data": get_iteration_2_home_page_content(),
+    })
+
+
+@api_view(["GET"])
+def about_v3(request):
+    try:
+        data = get_about_v3_content()
+    except Exception:
+        logger.exception("Unexpected v3 about page content failure")
+        return _server_error_response("Unable to load about page content.")
+
+    return Response({
+        "success": True,
+        "data": data,
     })
 
 

@@ -6,6 +6,7 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APISimpleTestCase
 
+from .about_v3_content import ABOUT_V3_CONTENT
 from .area_data import get_area_records
 from .homepage_content import (
     ITERATION_2_FACTOR_KEYS,
@@ -524,6 +525,210 @@ class HomeV3ApiTests(APISimpleTestCase):
             status.HTTP_405_METHOD_NOT_ALLOWED,
         )
         self.assertIn("details", response.data["error"])
+
+
+class AboutV3ApiTests(APISimpleTestCase):
+    def test_about_v3_endpoint_returns_success_response(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+
+    def test_about_v3_endpoint_returns_exact_contract_data(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.data["data"], ABOUT_V3_CONTENT)
+
+    def test_about_v3_endpoint_returns_all_top_level_sections(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            list(response.data["data"]),
+            [
+                "hero",
+                "section_navigation",
+                "purpose",
+                "team",
+                "project",
+                "data",
+                "results",
+                "cta",
+                "disclaimer",
+            ],
+        )
+
+    def test_about_v3_navigation_and_hero_priority_panel_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+        data = response.data["data"]
+
+        self.assertEqual(
+            data["section_navigation"],
+            [
+                {"number": "01", "label": "Our purpose", "target": "purpose"},
+                {"number": "02", "label": "Our team", "target": "team"},
+                {"number": "03", "label": "Data & trust", "target": "data"},
+                {
+                    "number": "04",
+                    "label": "Understanding results",
+                    "target": "results",
+                },
+            ],
+        )
+        self.assertEqual(
+            data["hero"]["priority_panel"]["factors"],
+            [
+                "Population",
+                "Housing",
+                "Environment",
+                "Healthcare",
+                "Education",
+                "Green Space",
+                "Transport",
+            ],
+        )
+
+    def test_about_v3_team_members_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            response.data["data"]["team"]["members"],
+            [
+                {
+                    "id": "rui",
+                    "name": "Rui Fu",
+                    "discipline": "Artificial Intelligence",
+                    "discipline_short": "AI",
+                    "image": "/team/rui.png",
+                },
+                {
+                    "id": "rahul_w",
+                    "name": "Rahul W.",
+                    "discipline": "Data Science",
+                    "discipline_short": "DS",
+                    "image": "/team/rahulW.png",
+                },
+                {
+                    "id": "rahul_p",
+                    "name": "Rahul P.",
+                    "discipline": "Information Technology",
+                    "discipline_short": "IT",
+                    "image": "/team/rahulP.png",
+                },
+                {
+                    "id": "rhea",
+                    "name": "Rhea",
+                    "discipline": "Information Technology",
+                    "discipline_short": "IT",
+                    "image": "/team/rhea.png",
+                },
+                {
+                    "id": "eddie",
+                    "name": "Eddie",
+                    "discipline": "Business Information Systems",
+                    "discipline_short": "BIS",
+                    "image": "/team/eddie.png",
+                },
+            ],
+        )
+
+    def test_about_v3_sources_are_in_expected_order(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            [source["id"] for source in response.data["data"]["data"]["sources"]],
+            [
+                "population",
+                "population_projection",
+                "housing",
+                "environment",
+                "green_space",
+                "education",
+                "healthcare",
+                "transport",
+            ],
+        )
+
+    def test_about_v3_results_items_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            [item["key"] for item in response.data["data"]["results"]["items"]],
+            [
+                "personalised",
+                "no_data",
+                "projection",
+            ],
+        )
+
+    def test_about_v3_methodology_sections_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            [
+                section["key"]
+                for section in response.data["data"]["data"]["methodology"][
+                    "sections"
+                ]
+            ],
+            [
+                "geography",
+                "personalised_results",
+                "projections",
+                "missing_data",
+                "limitations",
+            ],
+        )
+
+    def test_about_v3_methodology_path_matches_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            response.data["data"]["data"]["methodology"]["full_methodology"][
+                "path"
+            ],
+            "/methodology",
+        )
+
+    def test_about_v3_sdg_number_matches_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.data["data"]["project"]["sdg"]["number"], 11)
+
+    def test_about_v3_disclaimer_back_action_matches_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            response.data["data"]["disclaimer"]["back_action"]["path"],
+            "/",
+        )
+
+    def test_about_v3_endpoint_rejects_post_with_standard_error_envelope(self):
+        response = self.client.post(reverse("about-v3"), {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"]["status"],
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.assertIn("details", response.data["error"])
+
+    def test_about_v3_endpoint_returns_standard_500_error(self):
+        with patch(
+            "core.views.get_about_v3_content",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"],
+            {
+                "status": status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "message": "Unable to load about page content.",
+            },
+        )
 
 
 class LiveabilityApiTests(APISimpleTestCase):

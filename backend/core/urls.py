@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    about_v3,
     health_check,
     home,
     home_v2,
@@ -26,6 +27,7 @@ urlpatterns = [
     path("v1/home/", home, name="home"),
     path("v2/home/", home_v2, name="home-v2"),
     path("v3/home/", home_v3, name="home-v3"),
+    path("v3/about/", about_v3, name="about-v3"),
     path(
         "v1/liveability/config/",
         liveability_config,
