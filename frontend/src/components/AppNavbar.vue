@@ -18,6 +18,7 @@ defineProps({
         <RouterLink to="/"> Home </RouterLink>
         <RouterLink to="/today"> Today </RouterLink>
         <RouterLink to="/projection"> Future Projections </RouterLink>
+        <RouterLink to="/about"> About </RouterLink>
       </nav>
     </div>
   </header>
@@ -88,6 +89,7 @@ defineProps({
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
   transition:
     color var(--transition-fast),
     background var(--transition-fast),
@@ -119,6 +121,7 @@ defineProps({
   .brand {
     font-size: 15px;
   }
+
   .nav-links {
     gap: 2px;
   }
