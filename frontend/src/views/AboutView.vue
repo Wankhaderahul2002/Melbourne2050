@@ -41,24 +41,24 @@ function isValidAboutData(data) {
 
 function getErrorMessage(err) {
   const backendMessage =
-    err?.response?.data?.error?.message
-    ?? err?.response?.data?.message
-    ?? err?.response?.data?.detail
+    err?.data?.error?.message
+    ?? err?.data?.message
+    ?? err?.data?.detail
 
   if (backendMessage) {
     return backendMessage
   }
 
-  if (!err?.response) {
-    return 'Unable to connect to the server. Please check your connection and try again.'
-  }
-
-  if (err.response.status === 404) {
+  if (err?.status === 404) {
     return 'The About page content is currently unavailable.'
   }
 
-  if (err.response.status >= 500) {
+  if (err?.status >= 500) {
     return 'The server is temporarily unavailable. Please try again shortly.'
+  }
+
+  if (!err?.status) {
+    return 'Unable to connect to the server. Please check your connection and try again.'
   }
 
   return 'We could not load the page content. Please try again.'
@@ -78,19 +78,22 @@ async function loadAboutInfo() {
       about.value = devAbout
       return
     }
-
     const response = await getAboutInfo()
-    const payload = response?.data
 
-    if (payload?.success === false) {
-      throw new Error(
-        payload?.error?.message
-        ?? payload?.message
-        ?? 'Unable to load the About page.',
-      )
+    let aboutData = null
+    if (response && typeof response === 'object' && Object.prototype.hasOwnProperty.call(response, 'success')) {
+      if (response.success === false) {
+        throw new Error(
+          response?.error?.message
+          ?? response?.message
+          ?? 'Unable to load the About page.',
+        )
+      }
+
+      aboutData = response.data
+    } else {
+      aboutData = response
     }
-
-    const aboutData = payload?.data ?? payload
 
     if (!isValidAboutData(aboutData)) {
       throw new Error('The About page data returned by the server is incomplete.')
@@ -100,7 +103,7 @@ async function loadAboutInfo() {
   } catch (err) {
     console.error('Failed to load about content:', err)
 
-    if (err instanceof Error && !err?.response && err.message) {
+    if (err instanceof Error && !err.status && err.message.includes('incomplete')) {
       error.value = err.message
     } else {
       error.value = getErrorMessage(err)
