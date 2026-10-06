@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from unittest import TestCase
 from unittest.mock import patch
@@ -568,6 +569,26 @@ class AboutV3ApiTests(APISimpleTestCase):
                 "education",
                 "healthcare",
                 "transport",
+            ],
+        )
+
+    def test_about_v3_content_contains_no_placeholders(self):
+        content = json.dumps(ABOUT_V3_CONTENT)
+
+        self.assertNotIn("<OFFICIAL SOURCE URL>", content)
+        self.assertNotIn("<EXACT DATASET NAME", content)
+        self.assertNotIn("<", content)
+
+    def test_about_v3_results_items_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            [item["key"] for item in response.data["data"]["results"]["items"]],
+            [
+                "personalised",
+                "no_data",
+                "projection",
+                "constant_supply",
             ],
         )
 

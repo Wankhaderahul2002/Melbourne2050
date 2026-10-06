@@ -45,114 +45,196 @@ ABOUT_V3_CONTENT = {
                 "label": "Population & SA2 boundaries",
                 "organisation": "Australian Bureau of Statistics",
                 "organisation_short": "ABS",
-                "dataset_name": "<EXACT DATASET NAME FROM DATA TEAM>",
-                "source_url": "<OFFICIAL SOURCE URL>",
-                "data_period": "<YEAR OR PERIOD>",
+                "dataset_name": (
+                    "Australian Statistical Geography Standard (ASGS) Edition 3 "
+                    "— SA2 digital boundary files"
+                ),
+                "source_url": (
+                    "https://www.abs.gov.au/statistics/standards/"
+                    "australian-statistical-geography-standard-asgs/"
+                    "edition-3-july-2021-june-2026/access-and-downloads/"
+                    "digital-boundary-files"
+                ),
+                "data_period": "Edition 3, in force July 2021 – June 2026",
                 "geography": "SA2",
-                "usage": "Population density and Greater Melbourne SA2 geography.",
+                "usage": (
+                    "Defines the 361 Greater Melbourne SA2 areas, their land area "
+                    "in km² and their centroids. Land area is the denominator for "
+                    "population density and transport service density; the "
+                    "boundaries place every school, hospital, park and transport "
+                    "stop in a suburb."
+                ),
                 "notes": None,
             },
             {
                 "id": "population_projection",
                 "factor_keys": ["population"],
                 "label": "Population projections",
-                "organisation": "Victorian Government",
+                "organisation": "Department of Transport and Planning, Victoria",
                 "organisation_short": "VIF",
-                "dataset_name": "Victoria in Future",
-                "source_url": "<OFFICIAL VIF URL>",
-                "data_period": "<PROJECTION PERIOD>",
-                "geography": "<SOURCE GEOGRAPHY>",
+                "dataset_name": (
+                    "Victoria in Future 2023 — "
+                    "VIF2023_SA2_Pop_Hhold_Dwelling_Projections_to_2036_Release_2.xlsx"
+                ),
+                "source_url": (
+                    "https://www.planning.vic.gov.au/guides-and-resources/"
+                    "Data-spatial-and-insights/discover-and-access-planning-open-data/"
+                    "victoria-in-future"
+                ),
+                "data_period": "Projections for 2021, 2026, 2031, 2036",
+                "geography": "SA2",
                 "usage": (
-                    "Population projections used for future liveability scenarios."
+                    "Population for every suburb and year. Used directly for "
+                    "density, as the per-resident denominator for green space and "
+                    "education, and as the input to the healthcare and transport "
+                    "projections."
                 ),
                 "notes": (
-                    "Future values are projections rather than guaranteed outcomes."
+                    "Values past 2036 are our own damped extension and are flagged "
+                    "as projected. Future values are projections rather than "
+                    "guaranteed outcomes."
                 ),
             },
             {
                 "id": "housing",
                 "factor_keys": ["housing"],
                 "label": "Housing & rental data",
-                "organisation": "<EXACT ORGANISATION>",
-                "organisation_short": "<SHORT NAME>",
-                "dataset_name": "<EXACT RENTAL DATASET NAME>",
-                "source_url": "<OFFICIAL SOURCE URL>",
-                "data_period": "<YEAR OR PERIOD>",
-                "geography": "<SOURCE GEOGRAPHY>",
-                "usage": "Median weekly rent used for the housing factor.",
-                "notes": "<NOTE ABOUT ESTIMATED VALUES IF APPLICABLE>",
+                "organisation": (
+                    "Homes Victoria, Department of Families, Fairness and Housing"
+                ),
+                "organisation_short": "DFFH",
+                "dataset_name": (
+                    "Homes Victoria Rental Report — Moving annual rent by suburb, "
+                    "September quarter 2025"
+                ),
+                "source_url": (
+                    "https://www.dffh.vic.gov.au/publications/rental-report"
+                ),
+                "data_period": (
+                    "Quarterly, March 2000 – September 2025 (103 quarters)"
+                ),
+                "geography": "DFFH suburb and town groupings (147 areas)",
+                "usage": (
+                    "Median weekly rent per suburb per year. The 103 quarters of "
+                    "history train the rent forecast — the only factor with enough "
+                    "history to model."
+                ),
+                "notes": (
+                    "Around a third of suburbs have no name match and fall back to "
+                    "the Melbourne median, flagged as estimated."
+                ),
             },
             {
                 "id": "environment",
                 "factor_keys": ["environment"],
                 "label": "Environment & beach access",
-                "organisation": "<EXACT ORGANISATION>",
-                "organisation_short": "<SHORT NAME>",
-                "dataset_name": "<EXACT DATASET NAME>",
-                "source_url": "<OFFICIAL SOURCE URL>",
-                "data_period": "<YEAR OR PERIOD>",
-                "geography": "<SOURCE GEOGRAPHY>",
-                "usage": "Distance from each SA2 area to the nearest beach.",
-                "notes": None,
+                "organisation": (
+                    "Department of Energy, Environment and Climate Action, Victoria"
+                ),
+                "organisation_short": "DEECA",
+                "dataset_name": "Beach Natural Features (Vicmap)",
+                "source_url": (
+                    "https://discover.data.vic.gov.au/dataset/"
+                    "beach-natural-features"
+                ),
+                "data_period": "Current release",
+                "geography": "Statewide polygon features",
+                "usage": (
+                    "Straight-line distance from each SA2 centroid to the nearest "
+                    "beach. 1,262 beach features statewide, 602 within the Melbourne "
+                    "area."
+                ),
+                "notes": (
+                    "Beach locations do not change, so this factor is constant "
+                    "across the timeline."
+                ),
             },
             {
                 "id": "green_space",
                 "factor_keys": ["green_space"],
                 "label": "Green space",
-                "organisation": "<EXACT ORGANISATION>",
-                "organisation_short": "<SHORT NAME>",
-                "dataset_name": "<EXACT OPEN SPACE DATASET NAME>",
-                "source_url": "<OFFICIAL SOURCE URL>",
-                "data_period": "<YEAR OR PERIOD>",
-                "geography": "<SOURCE GEOGRAPHY>",
-                "usage": "Green space availability per resident.",
-                "notes": None,
+                "organisation": "Victorian Planning Authority",
+                "organisation_short": "VPA",
+                "dataset_name": "Open Space",
+                "source_url": (
+                    "https://discover.data.vic.gov.au/dataset/open-space"
+                ),
+                "data_period": "2019",
+                "geography": "Open space parcels, attributed to councils",
+                "usage": (
+                    "Hectares of everyday public open space per 1,000 residents. "
+                    "Of 38,810 parcels, 23,633 are counted (32,681 ha)."
+                ),
+                "notes": (
+                    "Water bodies, conservation reserves and parcels over 50 ha "
+                    "are excluded, so state forests do not make outer suburbs look "
+                    "like parkland."
+                ),
             },
             {
                 "id": "education",
                 "factor_keys": ["education"],
                 "label": "Education",
-                "organisation": "Victorian Government",
-                "organisation_short": "<DEPARTMENT SHORT NAME>",
-                "dataset_name": "<EXACT SCHOOL DATASET NAME>",
-                "source_url": "<OFFICIAL SOURCE URL>",
-                "data_period": "<YEAR OR PERIOD>",
-                "geography": "<SOURCE GEOGRAPHY>",
-                "usage": (
-                    "School availability used to calculate schools per 10,000 "
-                    "residents."
+                "organisation": "Department of Education, Victoria",
+                "organisation_short": "DE",
+                "dataset_name": "School Locations 2025",
+                "source_url": (
+                    "https://discover.data.vic.gov.au/dataset/school-locations-2025"
                 ),
-                "notes": None,
+                "data_period": "2025",
+                "geography": "Point locations",
+                "usage": (
+                    "Schools per 10,000 residents, counted by placing each school "
+                    "inside an SA2 boundary. 1,381 open metropolitan schools fall "
+                    "within Greater Melbourne."
+                ),
+                "notes": "The school count is held constant across the timeline.",
             },
             {
                 "id": "healthcare",
                 "factor_keys": ["healthcare"],
                 "label": "Healthcare access",
-                "organisation": "<EXACT ORGANISATION>",
-                "organisation_short": "<SHORT NAME>",
-                "dataset_name": "<EXACT HOSPITAL DATASET NAME>",
-                "source_url": "<OFFICIAL SOURCE URL>",
-                "data_period": "<YEAR OR PERIOD>",
-                "geography": "<SOURCE GEOGRAPHY>",
-                "usage": "Distance from each SA2 area to the nearest hospital.",
-                "notes": None,
+                "organisation": "Australian Institute of Health and Welfare",
+                "organisation_short": "AIHW",
+                "dataset_name": "MyHospitals hospital locations (MyHospitals API)",
+                "source_url": (
+                    "https://www.aihw.gov.au/hospitals/other-resources/"
+                    "myhospitals-api"
+                ),
+                "data_period": "Retrieved 2025",
+                "geography": "Point locations",
+                "usage": (
+                    "Straight-line distance from each SA2 centroid to the nearest "
+                    "open hospital, across 256 Victorian hospitals."
+                ),
+                "notes": (
+                    "Distance is used rather than a count inside each suburb, which "
+                    "previously left two thirds of suburbs with no meaningful value."
+                ),
             },
             {
                 "id": "transport",
                 "factor_keys": ["transport"],
                 "label": "Public transport",
-                "organisation": "Public Transport Victoria",
+                "organisation": "Transport Victoria / Public Transport Victoria",
                 "organisation_short": "PTV",
-                "dataset_name": "GTFS timetable data",
-                "source_url": "<OFFICIAL PTV GTFS URL>",
-                "data_period": "<REPRESENTATIVE TIMETABLE PERIOD>",
+                "dataset_name": "GTFS Schedule",
+                "source_url": (
+                    "https://opendata.transport.vic.gov.au/dataset/gtfs-schedule"
+                ),
+                "data_period": (
+                    "One representative week, 12–18 October 2026, from the current "
+                    "timetable"
+                ),
                 "geography": "Greater Melbourne",
                 "usage": (
-                    "Weighted public transport departures per square kilometre."
+                    "Weighted departures per km² per week across regional train, "
+                    "metro train, tram and bus. Of 24,918 stops with service, 21,353 "
+                    "fall inside a Greater Melbourne SA2."
                 ),
                 "notes": (
-                    "Transport availability is based on current timetable data "
-                    "and does not represent future infrastructure projects."
+                    "Based on the current timetable; future infrastructure is not "
+                    "included."
                 ),
             },
         ],
@@ -177,19 +259,29 @@ ABOUT_V3_CONTENT = {
                 "key": "no_data",
                 "title": "No Data means No Data",
                 "description": (
-                    "If information required for a selected factor is unavailable, "
-                    "it is identified as No Data rather than silently treated as "
-                    "zero or ignored."
+                    "Unavailable values are marked as unavailable or No Data, not "
+                    "recorded as zero. Suburbs missing a selected factor are not "
+                    "silently averaged as if that value were zero."
                 ),
             },
             {
                 "key": "projection",
                 "title": "Projections are not predictions",
                 "description": (
-                    "Future results are based on available data, projections and "
-                    "modelling assumptions. They are designed to help users explore "
-                    "possible future conditions and should not be interpreted as "
-                    "guaranteed outcomes."
+                    "Victoria in Future projections stop at 2036, and rental "
+                    "history ends in September 2025. Values after the available "
+                    "source periods are modelled and flagged as projected in the "
+                    "database. Future results are not guaranteed outcomes."
+                ),
+            },
+            {
+                "key": "constant_supply",
+                "title": "Supply is held constant where we cannot know it",
+                "description": (
+                    "School, hospital and park/open-space supply is held constant "
+                    "across the timeline where no reliable future dataset exists. "
+                    "This is a modelling assumption, not a forecast of government "
+                    "policy or infrastructure delivery."
                 ),
             },
         ],
