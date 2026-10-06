@@ -3,41 +3,188 @@ from copy import deepcopy
 
 ABOUT_V3_CONTENT = {
     "hero": {
-        "title": "About Melbourne Liveability",
-        "heading": "Helping you make more informed choices about where to live",
+        "eyebrow": "About Melbourne Liveability",
+        "heading": "More clarity. Better-informed choices.",
+        "subheading": (
+            "A place to understand your options. A clearer way to find your "
+            "Melbourne."
+        ),
         "description": (
             "Melbourne Liveability is an interactive decision-support platform "
-            "designed to help young adults explore and compare areas across "
-            "Greater Melbourne. It brings together information about housing, "
-            "population, access to services, green space and other liveability "
-            "factors, allowing users to explore areas based on what matters to "
-            "them today and how conditions may change in the future."
+            "for young adults exploring where to live across Greater Melbourne. "
+            "Bring your priorities together, understand the trade-offs and "
+            "compare areas that could suit your next chapter."
+        ),
+        "primary_action": {
+            "label": "Explore Melbourne",
+            "path": "/today",
+        },
+        "secondary_action": {
+            "label": "Meet the team",
+            "target": "team",
+        },
+        "priority_panel": {
+            "eyebrow": "One city. Different priorities.",
+            "heading": "Your priorities. Your Melbourne.",
+            "description": "A good fit starts with what matters to you.",
+            "factors": [
+                "Population",
+                "Housing",
+                "Environment",
+                "Healthcare",
+                "Education",
+                "Green Space",
+                "Transport",
+            ],
+            "steps": [
+                "Explore",
+                "Personalise",
+                "Compare",
+            ],
+        },
+    },
+    "section_navigation": [
+        {
+            "number": "01",
+            "label": "Our purpose",
+            "target": "purpose",
+        },
+        {
+            "number": "02",
+            "label": "Our team",
+            "target": "team",
+        },
+        {
+            "number": "03",
+            "label": "Data & trust",
+            "target": "data",
+        },
+    ],
+    "purpose": {
+        "eyebrow": "Why we built it",
+        "heading": "Choosing where to live should feel less complicated.",
+        "description": (
+            "One area may be more affordable but further from services. Another "
+            "may offer better accessibility at a higher cost. We bring the "
+            "information and those trade-offs into one place."
+        ),
+        "cards": [
+            {
+                "key": "for_you",
+                "eyebrow": "For you",
+                "title": "A starting point for your next move.",
+                "description": (
+                    "For young adults planning to live in Melbourne—whether you "
+                    "are getting to know the city, moving for study or work, or "
+                    "considering a different area."
+                ),
+            },
+            {
+                "key": "priorities",
+                "eyebrow": "Your priorities",
+                "title": "Explore what matters to you.",
+                "description": (
+                    "Choose preferred conditions across seven factors and set "
+                    "their importance. The map, area details and Top 5 help you "
+                    "build a shortlist around your needs."
+                ),
+            },
+            {
+                "key": "trade_offs",
+                "eyebrow": "Clearer trade-offs",
+                "title": "Compare with more context.",
+                "description": (
+                    "Compare two areas using the same priorities and selected year. "
+                    "Explore Today and future projections to understand their "
+                    "relative strengths, weaknesses and trade-offs—not just a "
+                    "single score."
+                ),
+            },
+        ],
+        "closing_text": (
+            "Not a single “best” place for everyone. A clearer view of the places "
+            "that could work for you."
         ),
     },
-    "why_we_built_it": {
-        "title": "Why We Built It",
-        "paragraphs": [
-            (
-                "Choosing where to live involves trade-offs. An area may be more "
-                "affordable but further from services, while another may offer "
-                "better accessibility at a higher cost."
-            ),
-            (
-                "The information needed to understand these trade-offs is often "
-                "spread across different sources. Melbourne Liveability brings "
-                "this information together in one place so users can explore, "
-                "personalise and compare areas more easily."
-            ),
+    "team": {
+        "eyebrow": "The people behind the platform",
+        "heading": "Five perspectives. One shared purpose.",
+        "description": (
+            "We bring together artificial intelligence, data science, information "
+            "technology and business information systems to make Melbourne’s "
+            "liveability easier to explore, understand and compare."
+        ),
+        "members": [
+            {
+                "id": "rui",
+                "name": "Rui Fu",
+                "discipline": "Artificial Intelligence",
+                "discipline_short": "AI",
+                "image": "/team/rui.png",
+            },
+            {
+                "id": "rahul_w",
+                "name": "Rahul W.",
+                "discipline": "Data Science",
+                "discipline_short": "DS",
+                "image": "/team/rahulW.png",
+            },
+            {
+                "id": "rahul_p",
+                "name": "Rahul P.",
+                "discipline": "Information Technology",
+                "discipline_short": "IT",
+                "image": "/team/rahulP.png",
+            },
+            {
+                "id": "rhea",
+                "name": "Rhea",
+                "discipline": "Information Technology",
+                "discipline_short": "IT",
+                "image": "/team/rhea.png",
+            },
+            {
+                "id": "eddie",
+                "name": "Eddie",
+                "discipline": "Business Information Systems",
+                "discipline_short": "BIS",
+                "image": "/team/eddie.png",
+            },
         ],
     },
-    "data": {
-        "title": "Our Data",
-        "heading": "Built using Australian and Victorian data",
+    "project": {
+        "eyebrow": "About the project",
+        "heading": "Learning together. Building for Melbourne.",
         "description": (
-            "Melbourne Liveability combines government and public datasets and "
-            "aligns information to Australian Bureau of Statistics Statistical "
-            "Area Level 2 (SA2) boundaries across Greater Melbourne."
+            "Developed as part of FIT5120 Industry Experience at Monash University."
         ),
+        "sdg_description": (
+            "Our project supports United Nations Sustainable Development Goal 11 "
+            "by making information about Melbourne’s liveability easier to "
+            "explore, understand and compare."
+        ),
+        "sdg": {
+            "number": 11,
+            "name": "Sustainable Cities and Communities",
+        },
+    },
+    "data": {
+        "eyebrow": "Data & trust",
+        "heading": "Know what is behind the information.",
+        "description": (
+            "The project’s source register brings together Australian and "
+            "Victorian data for population, housing, services, green space and "
+            "transport. Explore each source to understand what it contributes and "
+            "any important limitations."
+        ),
+        "transparency": {
+            "title": "A transparent source register",
+            "description": (
+                "Explore each source to understand where the information comes "
+                "from, how it is used, its data period and geography, and any "
+                "important modelling or data limitations."
+            ),
+        },
         "sources": [
             {
                 "id": "population",
@@ -59,10 +206,10 @@ ABOUT_V3_CONTENT = {
                 "geography": "SA2",
                 "usage": (
                     "Defines the 361 Greater Melbourne SA2 areas, their land area "
-                    "in km² and their centroids. Land area is the denominator for "
-                    "population density and transport service density; the "
-                    "boundaries place every school, hospital, park and transport "
-                    "stop in a suburb."
+                    "in km² and their centroids. Land area is used for population "
+                    "density and transport service density, while the boundaries "
+                    "are used to spatially align schools, hospitals, open space and "
+                    "transport stops."
                 ),
                 "notes": None,
             },
@@ -84,15 +231,14 @@ ABOUT_V3_CONTENT = {
                 "data_period": "Projections for 2021, 2026, 2031, 2036",
                 "geography": "SA2",
                 "usage": (
-                    "Population for every suburb and year. Used directly for "
-                    "density, as the per-resident denominator for green space and "
-                    "education, and as the input to the healthcare and transport "
-                    "projections."
+                    "Provides population values for each SA2 and available "
+                    "projection year. Population is used directly for density and "
+                    "as the per-resident denominator for green space and education."
                 ),
                 "notes": (
-                    "Values past 2036 are our own damped extension and are flagged "
-                    "as projected. Future values are projections rather than "
-                    "guaranteed outcomes."
+                    "Values past 2036 are extended by the project model and are "
+                    "flagged as projected. Future values are projections rather "
+                    "than guaranteed outcomes."
                 ),
             },
             {
@@ -115,13 +261,13 @@ ABOUT_V3_CONTENT = {
                 ),
                 "geography": "DFFH suburb and town groupings (147 areas)",
                 "usage": (
-                    "Median weekly rent per suburb per year. The 103 quarters of "
-                    "history train the rent forecast — the only factor with enough "
-                    "history to model."
+                    "Median weekly rent per area per year. The available rental "
+                    "history is used to model future rental values."
                 ),
                 "notes": (
-                    "Around a third of suburbs have no name match and fall back to "
-                    "the Melbourne median, flagged as estimated."
+                    "Around a third of areas have no direct name match and use the "
+                    "Melbourne median as an estimated fallback. Estimated values "
+                    "are explicitly flagged."
                 ),
             },
             {
@@ -140,13 +286,13 @@ ABOUT_V3_CONTENT = {
                 "data_period": "Current release",
                 "geography": "Statewide polygon features",
                 "usage": (
-                    "Straight-line distance from each SA2 centroid to the nearest "
-                    "beach. 1,262 beach features statewide, 602 within the Melbourne "
-                    "area."
+                    "Measures straight-line distance from each SA2 centroid to the "
+                    "nearest beach. The source contains 1,262 beach features "
+                    "statewide, with 602 within the Melbourne area."
                 ),
                 "notes": (
-                    "Beach locations do not change, so this factor is constant "
-                    "across the timeline."
+                    "Beach locations are treated as constant across the projection "
+                    "timeline."
                 ),
             },
             {
@@ -162,13 +308,14 @@ ABOUT_V3_CONTENT = {
                 "data_period": "2019",
                 "geography": "Open space parcels, attributed to councils",
                 "usage": (
-                    "Hectares of everyday public open space per 1,000 residents. "
-                    "Of 38,810 parcels, 23,633 are counted (32,681 ha)."
+                    "Measures hectares of everyday public open space per 1,000 "
+                    "residents. Of 38,810 parcels, 23,633 are included, representing "
+                    "32,681 hectares."
                 ),
                 "notes": (
-                    "Water bodies, conservation reserves and parcels over 50 ha "
-                    "are excluded, so state forests do not make outer suburbs look "
-                    "like parkland."
+                    "Water bodies, conservation reserves and parcels over 50 "
+                    "hectares are excluded so large state forests do not "
+                    "disproportionately influence the measure."
                 ),
             },
             {
@@ -184,11 +331,13 @@ ABOUT_V3_CONTENT = {
                 "data_period": "2025",
                 "geography": "Point locations",
                 "usage": (
-                    "Schools per 10,000 residents, counted by placing each school "
-                    "inside an SA2 boundary. 1,381 open metropolitan schools fall "
-                    "within Greater Melbourne."
+                    "Measures schools per 10,000 residents by spatially assigning "
+                    "each school to an SA2. There are 1,381 open metropolitan "
+                    "schools within Greater Melbourne."
                 ),
-                "notes": "The school count is held constant across the timeline.",
+                "notes": (
+                    "School supply is held constant across the projection timeline."
+                ),
             },
             {
                 "id": "healthcare",
@@ -204,12 +353,13 @@ ABOUT_V3_CONTENT = {
                 "data_period": "Retrieved 2025",
                 "geography": "Point locations",
                 "usage": (
-                    "Straight-line distance from each SA2 centroid to the nearest "
-                    "open hospital, across 256 Victorian hospitals."
+                    "Measures straight-line distance from each SA2 centroid to the "
+                    "nearest open hospital using 256 Victorian hospital locations."
                 ),
                 "notes": (
-                    "Distance is used rather than a count inside each suburb, which "
-                    "previously left two thirds of suburbs with no meaningful value."
+                    "Distance is used rather than counting hospitals inside each "
+                    "SA2, because many areas do not contain a hospital within their "
+                    "boundary."
                 ),
             },
             {
@@ -228,19 +378,75 @@ ABOUT_V3_CONTENT = {
                 ),
                 "geography": "Greater Melbourne",
                 "usage": (
-                    "Weighted departures per km² per week across regional train, "
-                    "metro train, tram and bus. Of 24,918 stops with service, 21,353 "
-                    "fall inside a Greater Melbourne SA2."
+                    "Measures weighted scheduled public transport departures per "
+                    "km² per week across regional train, metropolitan train, tram "
+                    "and bus services."
                 ),
                 "notes": (
-                    "Based on the current timetable; future infrastructure is not "
-                    "included."
+                    "The measure is based on the current timetable. Future "
+                    "infrastructure projects are not included."
                 ),
             },
         ],
         "methodology": {
-            "label": "View data & methodology",
-            "path": "/methodology",
+            "title": "How to read this data and the results",
+            "subtitle": (
+                "Geography, personalised matching and future projections"
+            ),
+            "sections": [
+                {
+                    "key": "geography",
+                    "title": "Geography",
+                    "description": (
+                        "Information is aligned to Australian Bureau of Statistics "
+                        "Statistical Area Level 2 (SA2) areas across Greater "
+                        "Melbourne."
+                    ),
+                },
+                {
+                    "key": "personalised_results",
+                    "title": "Personalised results",
+                    "description": (
+                        "Each factor is represented by a neutral 0–100 position. "
+                        "Your preferred condition is converted into a match, and "
+                        "those matches are combined using your selected importance "
+                        "weights to calculate a personalised liveability result."
+                    ),
+                },
+                {
+                    "key": "projections",
+                    "title": "Future projections",
+                    "description": (
+                        "Future results use available source data and modelling "
+                        "assumptions. They are designed to support exploration and "
+                        "should not be interpreted as guaranteed future outcomes."
+                    ),
+                },
+                {
+                    "key": "missing_data",
+                    "title": "Missing data",
+                    "description": (
+                        "If information required for a selected factor is "
+                        "unavailable, it is shown as No Data. Missing information "
+                        "is never silently treated as zero."
+                    ),
+                },
+                {
+                    "key": "limitations",
+                    "title": "Modelling limitations",
+                    "description": (
+                        "Where reliable future supply data is unavailable, school, "
+                        "hospital and open-space supply is held constant across the "
+                        "timeline. Current public transport timetable data is also "
+                        "held constant because future infrastructure delivery is "
+                        "not modelled."
+                    ),
+                },
+            ],
+            "full_methodology": {
+                "label": "View full methodology",
+                "path": "/methodology",
+            },
         },
     },
     "results": {
@@ -248,66 +454,57 @@ ABOUT_V3_CONTENT = {
         "items": [
             {
                 "key": "personalised",
-                "title": "Personalised, not universal",
+                "title": "Personalised, not universal.",
                 "description": (
-                    "There is no single best area for everyone. Melbourne "
-                    "Liveability uses your selected preferences and priorities "
-                    "to evaluate how well different areas may suit your needs."
+                    "There is no single best area for everyone. Results help you "
+                    "understand how well areas match your selected preferences and "
+                    "priorities."
                 ),
             },
             {
                 "key": "no_data",
-                "title": "No Data means No Data",
+                "title": "No Data means No Data.",
                 "description": (
-                    "Unavailable values are marked as unavailable or No Data, not "
-                    "recorded as zero. Suburbs missing a selected factor are not "
-                    "silently averaged as if that value were zero."
+                    "Unavailable information is not silently converted to zero. "
+                    "Areas missing required selected-factor data are excluded from "
+                    "the ranking."
                 ),
             },
             {
                 "key": "projection",
-                "title": "Projections are not predictions",
+                "title": "Projections, not guarantees.",
                 "description": (
-                    "Victoria in Future projections stop at 2036, and rental "
-                    "history ends in September 2025. Values after the available "
-                    "source periods are modelled and flagged as projected in the "
-                    "database. Future results are not guaranteed outcomes."
-                ),
-            },
-            {
-                "key": "constant_supply",
-                "title": "Supply is held constant where we cannot know it",
-                "description": (
-                    "School, hospital and park/open-space supply is held constant "
-                    "across the timeline where no reliable future dataset exists. "
-                    "This is a modelling assumption, not a forecast of government "
-                    "policy or infrastructure delivery."
+                    "Future conditions involve assumptions and uncertainty. "
+                    "Projections are designed to support exploration and should not "
+                    "be interpreted as guaranteed outcomes."
                 ),
             },
         ],
     },
-    "project": {
-        "title": "About the Project",
-        "description": (
-            "Melbourne Liveability was developed as part of FIT5120 Industry "
-            "Experience at Monash University."
-        ),
-        "sdg": {
-            "number": 11,
-            "name": "Sustainable Cities and Communities",
-            "description": (
-                "The project supports United Nations Sustainable Development "
-                "Goal 11 by making information about Melbourne's liveability "
-                "easier to explore, understand and compare."
-            ),
+    "cta": {
+        "eyebrow": "Your next chapter starts with a question",
+        "heading": "What matters most to you?",
+        "description": "Bring your priorities. Explore the possibilities.",
+        "primary_action": {
+            "label": "Explore Melbourne Today",
+            "path": "/today",
+        },
+        "secondary_action": {
+            "label": "Explore Future Projections",
+            "path": "/projection",
         },
     },
     "disclaimer": {
+        "title": "Melbourne Liveability",
         "text": (
-            "Melbourne Liveability is an educational and decision-support tool. "
-            "Its scores and projections should not be interpreted as professional "
-            "property, financial or planning advice."
+            "An educational and decision-support tool. Results and projections "
+            "are not professional property, financial or planning advice."
         ),
+        "back_action": {
+            "label": "Back to Home",
+            "path": "/",
+        },
+        "page_label": "08 / About Us",
     },
 }
 
