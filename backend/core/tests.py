@@ -567,6 +567,11 @@ class AboutV3ApiTests(APISimpleTestCase):
                 {"number": "01", "label": "Our purpose", "target": "purpose"},
                 {"number": "02", "label": "Our team", "target": "team"},
                 {"number": "03", "label": "Data & trust", "target": "data"},
+                {
+                    "number": "04",
+                    "label": "Understanding results",
+                    "target": "results",
+                },
             ],
         )
         self.assertEqual(
