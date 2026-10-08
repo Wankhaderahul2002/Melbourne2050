@@ -27,10 +27,12 @@ from .liveability_v2_content import (
 from .liveability_v2_service import get_liveability_v2_scores
 from .liveability_v3_content import (
     LiveabilityV3ContentError,
-    get_liveability_v3_config,
     get_liveability_v3_info,
 )
-from .liveability_v3_service import get_liveability_v3_scores
+from .liveability_v3_service import (
+    get_liveability_v3_config,
+    get_liveability_v3_positions,
+)
 from .area_geojson import get_area_feature_collection
 from .models import TeamMember
 from .serializers import LiveabilityCalculationSerializer, TeamMemberSerializer
@@ -239,12 +241,12 @@ def liveability_v2_scores(request):
 
 
 @api_view(["GET"])
-def liveability_v3_scores(request):
+def liveability_v3_positions(request):
     try:
-        years = get_liveability_v3_scores()
+        years = get_liveability_v3_positions()
     except Exception:
-        logger.exception("Unexpected liveability v3 score data failure")
-        return _server_error_response("Unable to load liveability score data.")
+        logger.exception("Unexpected liveability v3 position data failure")
+        return _server_error_response("Unable to load liveability position data.")
 
     return Response({
         "success": True,

@@ -13,13 +13,14 @@ from .liveability_constants import (
 LIVEABILITY_V3_FACTOR_KEYS = (
     "population",
     "housing",
-    "climate",
-    "healthcare",
-    "schools",
+    "environment",
     "green_space",
+    "education",
+    "healthcare",
+    "transport",
 )
 
-LIVEABILITY_V3_PRIORITY_LABELS = {
+LIVEABILITY_V3_IMPORTANCE_LABELS = {
     "1": "Very low",
     "2": "Low",
     "3": "Moderate",
@@ -27,96 +28,181 @@ LIVEABILITY_V3_PRIORITY_LABELS = {
     "5": "Very high",
 }
 
-LIVEABILITY_V3_SCORE_CATEGORIES = [
-    {
-        "key": "low",
-        "label": "Low",
-        "min": 0,
-        "max": 45,
-    },
-    {
-        "key": "medium",
-        "label": "Medium",
-        "min": 46,
-        "max": 75,
-    },
-    {
-        "key": "high",
-        "label": "High",
-        "min": 76,
-        "max": 100,
-    },
+LIVEABILITY_V3_RESULT_BANDS = [
+    {"key": "low", "label": "Low", "min": 0, "max": 45},
+    {"key": "medium", "label": "Medium", "min": 46, "max": 75},
+    {"key": "high", "label": "High", "min": 76, "max": 100},
 ]
+
+_IMPORTANCE = {
+    "min": WEIGHT_MIN,
+    "max": WEIGHT_MAX,
+    "step": 1,
+    "default": WEIGHT_DEFAULT,
+}
+
+
+def _option(key, label, order, target_position):
+    return {
+        "key": key,
+        "label": label,
+        "order": order,
+        "target_position": target_position,
+        "user_value": None,
+    }
+
+
+LIVEABILITY_V3_DATABASE_OPTION_FACTOR_KEYS = (
+    "environment",
+    "green_space",
+    "education",
+    "healthcare",
+    "transport",
+)
+
+LIVEABILITY_V3_CONFIGURED_OPTIONS = {
+    factor_key: []
+    for factor_key in LIVEABILITY_V3_DATABASE_OPTION_FACTOR_KEYS
+}
+
 
 LIVEABILITY_V3_FACTORS = [
     {
         "key": "population",
         "label": "Population",
-        "description": "Population conditions, growth and population pressure.",
+        "order": 1,
         "default_selected": True,
-        "priority": {
-            "min": WEIGHT_MIN,
-            "max": WEIGHT_MAX,
-            "default": WEIGHT_DEFAULT,
+        "metric": "DENSITY_PER_SQKM",
+        "unit": "people/km2",
+        "match_type": "closest",
+        "axis": {
+            "low_label": "Lower density",
+            "high_label": "Higher density",
+            "position_100_meaning": "Most densely populated",
         },
+        "options": [
+            _option("low", "Low", 1, 0),
+            _option("medium", "Medium", 2, 50),
+            _option("high", "High", 3, 100),
+        ],
+        "importance": _IMPORTANCE,
     },
     {
         "key": "housing",
         "label": "Housing",
-        "description": (
-            "Housing conditions, availability and the overall housing "
-            "environment."
-        ),
+        "order": 2,
         "default_selected": True,
-        "priority": {
-            "min": WEIGHT_MIN,
-            "max": WEIGHT_MAX,
-            "default": WEIGHT_DEFAULT,
+        "metric": "MEDIAN_WEEKLY_RENT",
+        "unit": "AUD/week",
+        "match_type": "at_most",
+        "user_input": {
+            "type": "currency",
+            "label": "Preferred maximum weekly rent",
+            "unit": "AUD/week",
         },
+        "importance": _IMPORTANCE,
     },
     {
-        "key": "climate",
-        "label": "Climate",
-        "description": "Climate resilience and environmental conditions.",
+        "key": "environment",
+        "label": "Environment",
+        "order": 3,
         "default_selected": True,
-        "priority": {
-            "min": WEIGHT_MIN,
-            "max": WEIGHT_MAX,
-            "default": WEIGHT_DEFAULT,
-        },
-    },
-    {
-        "key": "healthcare",
-        "label": "Healthcare",
-        "description": "Access to healthcare services and facilities.",
-        "default_selected": True,
-        "priority": {
-            "min": WEIGHT_MIN,
-            "max": WEIGHT_MAX,
-            "default": WEIGHT_DEFAULT,
-        },
-    },
-    {
-        "key": "schools",
-        "label": "Schools",
-        "description": "Accessibility to education facilities.",
-        "default_selected": True,
-        "priority": {
-            "min": WEIGHT_MIN,
-            "max": WEIGHT_MAX,
-            "default": WEIGHT_DEFAULT,
-        },
+        "metric": "KM_TO_BEACH",
+        "unit": "km",
+        "match_type": "closest",
+        "options": LIVEABILITY_V3_CONFIGURED_OPTIONS["environment"],
+        "importance": _IMPORTANCE,
     },
     {
         "key": "green_space",
         "label": "Green Space",
-        "description": "Access to parks, open spaces and green areas.",
+        "order": 4,
         "default_selected": True,
-        "priority": {
-            "min": WEIGHT_MIN,
-            "max": WEIGHT_MAX,
-            "default": WEIGHT_DEFAULT,
-        },
+        "metric": "GREEN_HA_PER_1000",
+        "unit": "ha/1,000 residents",
+        "match_type": "closest",
+        "options": LIVEABILITY_V3_CONFIGURED_OPTIONS["green_space"],
+        "importance": _IMPORTANCE,
+    },
+    {
+        "key": "education",
+        "label": "Education",
+        "order": 5,
+        "default_selected": True,
+        "metric": "SCHOOLS_PER_10K",
+        "unit": "schools/10,000 residents",
+        "match_type": "closest",
+        "options": LIVEABILITY_V3_CONFIGURED_OPTIONS["education"],
+        "importance": _IMPORTANCE,
+    },
+    {
+        "key": "healthcare",
+        "label": "Healthcare",
+        "order": 6,
+        "default_selected": True,
+        "metric": "KM_TO_HOSPITAL",
+        "unit": "km",
+        "match_type": "closest",
+        "options": LIVEABILITY_V3_CONFIGURED_OPTIONS["healthcare"],
+        "importance": _IMPORTANCE,
+    },
+    {
+        "key": "transport",
+        "label": "Transport",
+        "order": 7,
+        "default_selected": True,
+        "metric": "PT_DEPARTURES_PER_SQKM",
+        "unit": "weighted departures/km2/week",
+        "match_type": "closest",
+        "options": LIVEABILITY_V3_CONFIGURED_OPTIONS["transport"],
+        "importance": _IMPORTANCE,
+    },
+]
+
+LIVEABILITY_V3_FILTERS = [
+    {
+        "key": "max_weekly_rent",
+        "label": "Maximum weekly rent",
+        "operator": "lte",
+        "source": {"type": "factor", "factor": "housing", "field": "value"},
+        "input_type": "currency",
+        "unit": "AUD/week",
+        "step": 10,
+        "default_active": False,
+        "missing_behavior": "exclude",
+    },
+    {
+        "key": "max_hospital_distance",
+        "label": "Hospital access",
+        "operator": "lte",
+        "source": {"type": "factor", "factor": "healthcare", "field": "value"},
+        "input_type": "number",
+        "unit": "km",
+        "step": 1,
+        "default_active": False,
+        "missing_behavior": "exclude",
+    },
+    {
+        "key": "max_beach_distance",
+        "label": "Beach access",
+        "operator": "lte",
+        "source": {"type": "factor", "factor": "environment", "field": "value"},
+        "input_type": "number",
+        "unit": "km",
+        "step": 1,
+        "default_active": False,
+        "missing_behavior": "exclude",
+    },
+    {
+        "key": "max_cbd_distance",
+        "label": "Distance from Melbourne CBD",
+        "operator": "lte",
+        "source": {"type": "area", "field": "km_from_cbd"},
+        "input_type": "number",
+        "unit": "km",
+        "step": 1,
+        "default_active": False,
+        "missing_behavior": "exclude",
     },
 ]
 
@@ -125,26 +211,17 @@ LIVEABILITY_V3_CONFIG = {
     "supported_years": SUPPORTED_YEARS,
     "projection_years": PROJECTION_YEARS,
     "factors": LIVEABILITY_V3_FACTORS,
-    "priority_labels": LIVEABILITY_V3_PRIORITY_LABELS,
-    "scoring": {
-        "method": "weighted_average_selected_factors",
-        "rounding": "nearest_integer",
-        "min_score": 0,
-        "max_score": 100,
-        "categories": LIVEABILITY_V3_SCORE_CATEGORIES,
-        "missing_data_label": "No Data",
-    },
+    "importance_labels": LIVEABILITY_V3_IMPORTANCE_LABELS,
+    "filters": LIVEABILITY_V3_FILTERS,
+    "result_bands": LIVEABILITY_V3_RESULT_BANDS,
     "recommendation": {
         "label": "Recommended",
         "top_n": 5,
         "primary_sort": {
-            "field": "liveability_score",
+            "field": "personalised_liveability",
             "direction": "desc",
         },
-        "tie_breaker": {
-            "field": "km_from_cbd",
-            "direction": "asc",
-        },
+        "tie_breaker": {"field": "km_from_cbd", "direction": "asc"},
     },
 }
 
@@ -157,237 +234,38 @@ LIVEABILITY_V3_INFO = {
             "title": "Getting Started",
             "order": 1,
             "content": [
-                "Select the liveability factors that matter to you.",
-                "Adjust the priority of each selected factor from 1 to 5.",
-                (
-                    "Explore Greater Melbourne areas directly on the map or by "
-                    "using search."
-                ),
-                (
-                    "Use the Top 5 Recommended Areas to identify areas that "
-                    "best match your selected factors and priorities."
-                ),
+                "Choose preferences for the liveability factors that matter to you.",
+                "Use Find My Fit to set optional must-haves and tune importance.",
+                "Explore the map, Top 5 areas and area comparison.",
             ],
         },
         {
-            "key": "factor_selection",
-            "title": "Selecting Liveability Factors",
+            "key": "how_results_work",
+            "title": "How Results Work",
             "order": 2,
             "content": [
+                "Position is a neutral 0-100 location on a factor range, not a universal score.",
+                "Match describes how well an area's position fits your selected preference.",
                 (
-                    "The six liveability factors are Population, Housing, "
-                    "Climate, Healthcare, Schools and Green Space."
+                    "Importance controls how strongly each selected factor "
+                    "contributes to your personalised result."
                 ),
-                (
-                    "Only selected factors are included in your personalised "
-                    "Liveability Score."
-                ),
-                (
-                    "Deselecting a factor removes it from the calculation but "
-                    "does not change its underlying area data."
-                ),
-            ],
-        },
-        {
-            "key": "priorities",
-            "title": "Setting Priorities",
-            "order": 3,
-            "content": [
-                (
-                    "Priority values represent how important each selected "
-                    "factor is to you."
-                ),
-                "Priority values range from 1 to 5.",
-                (
-                    "Changing a priority changes how strongly that factor "
-                    "contributes to the overall Liveability Score."
-                ),
-                (
-                    "Changing a priority does not change the underlying factor "
-                    "score for an area."
-                ),
-            ],
-            "priority_scale": [
-                {
-                    "value": 1,
-                    "label": "Very low",
-                },
-                {
-                    "value": 2,
-                    "label": "Low",
-                },
-                {
-                    "value": 3,
-                    "label": "Moderate",
-                },
-                {
-                    "value": 4,
-                    "label": "High",
-                },
-                {
-                    "value": 5,
-                    "label": "Very high",
-                },
-            ],
-        },
-        {
-            "key": "scores",
-            "title": "Understanding Liveability Scores",
-            "order": 4,
-            "content": [
-                (
-                    "Factor scores and the overall Liveability Score use a "
-                    "0–100 scale."
-                ),
-                (
-                    "The overall Liveability Score is calculated from the "
-                    "selected factors and their priority values."
-                ),
-                (
-                    "No Data represents unavailable information and is "
-                    "separate from the numeric score scale."
-                ),
-            ],
-            "score_categories": LIVEABILITY_V3_SCORE_CATEGORIES,
-            "missing_data_label": "No Data",
-        },
-        {
-            "key": "recommended_areas",
-            "title": "Top 5 Recommended Areas",
-            "order": 5,
-            "content": [
-                (
-                    "The Top 5 Recommended Areas are the five eligible Greater "
-                    "Melbourne areas with the highest personalised "
-                    "Liveability Scores."
-                ),
-                (
-                    "Areas are ranked primarily by Liveability Score from "
-                    "highest to lowest."
-                ),
-                (
-                    "If two or more areas have the same Liveability Score, the "
-                    "area closest to Melbourne CBD is ranked higher."
-                ),
-                (
-                    "Recommended is a ranking designation and is not a "
-                    "separate score category."
-                ),
-            ],
-        },
-        {
-            "key": "future",
-            "title": "Future Melbourne",
-            "order": 6,
-            "content": [
-                (
-                    "Future results are projections rather than guaranteed "
-                    "outcomes."
-                ),
-                "Projection years are 2027, 2032, 2037, 2042, 2047 and 2052.",
-                (
-                    "Changing the projection year updates the factor data used "
-                    "for the selected year while preserving the user's "
-                    "selected factors and priorities."
-                ),
-            ],
-        },
-        {
-            "key": "geography",
-            "title": "Greater Melbourne Areas",
-            "order": 7,
-            "content": [
-                (
-                    "Melbourne Liveability uses Australian Bureau of "
-                    "Statistics Australian Statistical Geography Standard "
-                    "Statistical Area Level 2 boundaries."
-                ),
-                "These are referred to as areas throughout the platform.",
-                (
-                    "The SA2 code is used internally to consistently match map "
-                    "boundaries and liveability data."
-                ),
-            ],
-        },
-        {
-            "key": "data_transparency",
-            "title": "Data and Limitations",
-            "order": 8,
-            "content": [
-                (
-                    "Melbourne Liveability is designed to support exploration "
-                    "and comparison rather than tell users where they should "
-                    "live."
-                ),
-                (
-                    "Underlying factor scores remain separate from "
-                    "user-selected priorities."
-                ),
-                (
-                    "Unavailable observations are displayed as No Data and are "
-                    "never treated as zero."
-                ),
-                (
-                    "Projected values should not be interpreted as certain "
-                    "future outcomes."
-                ),
+                "No Data is unavailable information and is never treated as zero.",
+                "Future values are projections, not guaranteed outcomes.",
             ],
         },
     ],
     "factors": [
-        {
-            "key": "population",
-            "label": "Population",
-            "description": "Population conditions, growth and population pressure.",
-            "higher_score_meaning": (
-                "A higher score indicates more favourable population-related "
-                "liveability conditions."
-            ),
-        },
-        {
-            "key": "housing",
-            "label": "Housing",
-            "description": (
-                "Housing conditions, availability and the overall housing "
-                "environment."
-            ),
-            "higher_score_meaning": (
-                "A higher score indicates more favourable housing conditions."
-            ),
-        },
-        {
-            "key": "climate",
-            "label": "Climate",
-            "description": "Climate resilience and environmental conditions.",
-            "higher_score_meaning": (
-                "A higher score indicates more favourable climate-related "
-                "conditions."
-            ),
-        },
-        {
-            "key": "healthcare",
-            "label": "Healthcare",
-            "description": "Access to healthcare services and facilities.",
-            "higher_score_meaning": (
-                "A higher score indicates better access to healthcare services."
-            ),
-        },
-        {
-            "key": "schools",
-            "label": "Schools",
-            "description": "Accessibility to education facilities.",
-            "higher_score_meaning": (
-                "A higher score indicates better access to schools."
-            ),
-        },
-        {
-            "key": "green_space",
-            "label": "Green Space",
-            "description": "Access to parks, open spaces and green areas.",
-            "higher_score_meaning": (
-                "A higher score indicates better access to green space."
-            ),
-        },
+        {"key": key, "label": label}
+        for key, label in (
+            ("population", "Population"),
+            ("housing", "Housing"),
+            ("environment", "Environment"),
+            ("green_space", "Green Space"),
+            ("education", "Education"),
+            ("healthcare", "Healthcare"),
+            ("transport", "Transport"),
+        )
     ],
 }
 
@@ -404,12 +282,25 @@ def _validate_info_content(content):
         raise LiveabilityV3ContentError("Liveability information factors missing.")
 
 
-def get_liveability_v3_config():
-    return deepcopy(LIVEABILITY_V3_CONFIG)
+def get_liveability_v3_config(configured_options=None):
+    config = deepcopy(LIVEABILITY_V3_CONFIG)
+
+    if configured_options is None:
+        return config
+
+    factors_by_key = {
+        factor["key"]: factor
+        for factor in config["factors"]
+    }
+    for factor_key in LIVEABILITY_V3_DATABASE_OPTION_FACTOR_KEYS:
+        factors_by_key[factor_key]["options"] = deepcopy(
+            configured_options.get(factor_key, [])
+        )
+
+    return config
 
 
 def get_liveability_v3_info():
     content = deepcopy(LIVEABILITY_V3_INFO)
     _validate_info_content(content)
-
     return content
