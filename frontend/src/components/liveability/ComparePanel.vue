@@ -20,6 +20,11 @@ defineProps({
     default: () => [],
   },
 
+  resultBands: {
+    type: Array,
+    default: () => [],
+  },
+
   year: {
     type: Number,
     required: true,
@@ -99,7 +104,8 @@ const collapsed = ref(false)
               Change
             </button>
           </div>
-          <SelectedAreaCard :area="areaA" :factors="factors" :year="year" context="compare" slot-label="A" />
+          <SelectedAreaCard :area="areaA" :factors="factors" :result-bands="resultBands" :year="year" context="compare"
+            slot-label="A" />
         </div>
 
         <!-- DIVIDER -->
@@ -125,7 +131,9 @@ const collapsed = ref(false)
               Change
             </button>
           </div>
-          <SelectedAreaCard :area="areaB" :factors="factors" :year="year" context="compare" slot-label="B" />
+
+          <SelectedAreaCard :area="areaB" :factors="factors" :result-bands="resultBands" :year="year" context="compare"
+            slot-label="B" />
         </div>
       </div>
 
@@ -152,23 +160,17 @@ const collapsed = ref(false)
     min(780px,
       calc(100vw - 470px));
 
-  max-height:
-    100%;
+  max-height: 100%;
 
-  display:
-    flex;
+  display: flex;
+  flex-direction: column;
 
-  flex-direction:
-    column;
-
-  overflow:
-    hidden;
+  overflow: hidden;
 
   border:
     1px solid rgba(26, 100, 89, 0.18);
 
-  border-radius:
-    16px;
+  border-radius: 16px;
 
   background:
     rgba(255, 255, 255, 0.98);
@@ -190,24 +192,18 @@ const collapsed = ref(false)
 ========================================================= */
 
 .compare-panel--collapsed {
-  width:
-    330px;
-
-  max-height:
-    none;
+  width: 330px;
+  max-height: none;
 }
-
 
 /* =========================================================
    HEADER
 ========================================================= */
 
 .compare-panel-header {
-  flex-shrink:
-    0;
+  flex-shrink: 0;
 
-  display:
-    flex;
+  display: flex;
 
   align-items:
     flex-start;
@@ -215,8 +211,7 @@ const collapsed = ref(false)
   justify-content:
     space-between;
 
-  gap:
-    16px;
+  gap: 16px;
 
   padding:
     16px 18px;
@@ -228,116 +223,86 @@ const collapsed = ref(false)
     #ffffff;
 }
 
-
 .compare-panel--collapsed .compare-panel-header {
-  border-bottom:
-    0;
+  border-bottom: 0;
 }
 
-
 .compare-panel-heading {
-  min-width:
-    0;
+  min-width: 0;
 
-  display:
-    flex;
+  display: flex;
 
   flex-direction:
     column;
 
-  gap:
-    3px;
+  gap: 3px;
 }
-
 
 .compare-eyebrow {
   color:
     var(--color-primary);
 
-  font-size:
-    8px;
+  font-size: 8px;
 
-  font-weight:
-    800;
+  font-weight: 800;
 
-  line-height:
-    1.2;
+  line-height: 1.2;
 
   letter-spacing:
     0.13em;
 }
 
-
 .compare-title {
   color:
     var(--color-text);
 
-  font-size:
-    16px;
+  font-size: 16px;
 
-  font-weight:
-    750;
+  font-weight: 750;
 
-  line-height:
-    1.3;
+  line-height: 1.3;
 }
 
-
 .compare-year {
-  margin-top:
-    1px;
+  margin-top: 1px;
 
   color:
     var(--color-text-secondary);
 
-  font-size:
-    9px;
+  font-size: 9px;
 
-  font-weight:
-    500;
+  font-weight: 500;
 }
-
 
 /* =========================================================
    HEADER ACTIONS
 ========================================================= */
 
 .compare-header-actions {
-  display:
-    flex;
+  display: flex;
 
   align-items:
     center;
 
-  gap:
-    3px;
+  gap: 3px;
 
-  flex-shrink:
-    0;
+  flex-shrink: 0;
 }
 
-
 .compare-header-action {
-  width:
-    30px;
+  width: 30px;
+  height: 30px;
 
-  height:
-    30px;
-
-  display:
-    grid;
+  display: grid;
 
   place-items:
     center;
 
-  padding:
-    0;
+  padding: 0;
 
-  border:
-    0;
+  border: 0;
 
-  border-radius:
-    7px;
+  border-radius: 7px;
 
   background:
     transparent;
@@ -348,35 +313,27 @@ const collapsed = ref(false)
   font-family:
     inherit;
 
-  font-size:
-    17px;
+  font-size: 17px;
 
-  font-weight:
-    700;
+  font-weight: 700;
 
-  cursor:
-    pointer;
+  cursor: pointer;
 }
-
 
 .compare-header-action:hover,
 .compare-header-action:focus-visible {
   background:
     #edf7f4;
 
-  outline:
-    none;
+  outline: none;
 }
-
 
 .compare-close {
   color:
     var(--color-text-secondary);
 
-  font-size:
-    20px;
+  font-size: 20px;
 }
-
 
 .compare-close:hover,
 .compare-close:focus-visible {
@@ -387,32 +344,25 @@ const collapsed = ref(false)
     #a33;
 }
 
-
 /* =========================================================
    CONTENT
 ========================================================= */
 
 .compare-content {
-  min-height:
-    0;
+  min-height: 0;
 
-  flex:
-    1;
+  flex: 1;
 
-  display:
-    grid;
+  display: grid;
 
   grid-template-columns:
     minmax(0, 1fr) 1px minmax(0, 1fr);
 
-  gap:
-    16px;
+  gap: 16px;
 
-  overflow-y:
-    auto;
+  overflow-y: auto;
 
-  padding:
-    16px;
+  padding: 16px;
 
   scrollbar-width:
     thin;
@@ -421,13 +371,10 @@ const collapsed = ref(false)
     rgba(26, 100, 89, 0.3) transparent;
 }
 
-
 .compare-column {
-  min-width:
-    0;
+  min-width: 0;
 
-  display:
-    flex;
+  display: flex;
 
   flex-direction:
     column;
@@ -435,18 +382,15 @@ const collapsed = ref(false)
   align-items:
     stretch;
 
-  gap:
-    8px;
+  gap: 8px;
 }
-
 
 /* =========================================================
    CHANGE AREA CONTROLS
 ========================================================= */
 
 .compare-card-actions {
-  display:
-    flex;
+  display: flex;
 
   align-items:
     center;
@@ -454,32 +398,24 @@ const collapsed = ref(false)
   justify-content:
     space-between;
 
-  gap:
-    10px;
+  gap: 10px;
 
-  min-height:
-    30px;
+  min-height: 30px;
 
   padding:
     0 2px;
 }
 
-
 .compare-slot-label {
-  width:
-    25px;
+  width: 25px;
+  height: 25px;
 
-  height:
-    25px;
-
-  display:
-    grid;
+  display: grid;
 
   place-items:
     center;
 
-  flex-shrink:
-    0;
+  flex-shrink: 0;
 
   border-radius:
     50%;
@@ -487,25 +423,20 @@ const collapsed = ref(false)
   color:
     #ffffff;
 
-  font-size:
-    9px;
+  font-size: 9px;
 
-  font-weight:
-    800;
+  font-weight: 800;
 }
-
 
 .compare-slot-label--a {
   background:
     #1a6459;
 }
 
-
 .compare-slot-label--b {
   background:
     #55778c;
 }
-
 
 .change-area-button {
   display:
@@ -514,8 +445,7 @@ const collapsed = ref(false)
   align-items:
     center;
 
-  gap:
-    5px;
+  gap: 5px;
 
   padding:
     5px 8px;
@@ -523,8 +453,7 @@ const collapsed = ref(false)
   border:
     1px solid rgba(26, 100, 89, 0.18);
 
-  border-radius:
-    7px;
+  border-radius: 7px;
 
   background:
     #ffffff;
@@ -535,20 +464,16 @@ const collapsed = ref(false)
   font-family:
     inherit;
 
-  font-size:
-    8px;
+  font-size: 8px;
 
-  font-weight:
-    700;
+  font-weight: 700;
 
-  cursor:
-    pointer;
+  cursor: pointer;
 
   transition:
     background 0.15s ease,
     border-color 0.15s ease;
 }
-
 
 .change-area-button:hover,
 .change-area-button:focus-visible {
@@ -558,30 +483,23 @@ const collapsed = ref(false)
   background:
     #edf7f4;
 
-  outline:
-    none;
+  outline: none;
 }
-
 
 .change-icon {
-  font-size:
-    11px;
+  font-size: 11px;
 
-  line-height:
-    1;
+  line-height: 1;
 }
-
 
 /* =========================================================
    REUSED AREA CARD
 ========================================================= */
 
 .compare-column:deep(.selected-area-card) {
-  width:
-    100%;
+  width: 100%;
 
-  max-width:
-    none;
+  max-width: none;
 
   height:
     fit-content;
@@ -596,30 +514,25 @@ const collapsed = ref(false)
     none;
 }
 
-
 .compare-column--a:deep(.selected-area-card) {
   border-top:
     3px solid #1a6459;
 }
-
 
 .compare-column--a:deep(.area-eyebrow) {
   color:
     #1a6459;
 }
 
-
 .compare-column--b:deep(.selected-area-card) {
   border-top:
     3px solid #55778c;
 }
 
-
 .compare-column--b:deep(.area-eyebrow) {
   color:
     #55778c;
 }
-
 
 .compare-column:deep(.area-name) {
   white-space:
@@ -632,14 +545,12 @@ const collapsed = ref(false)
     unset;
 }
 
-
 /* =========================================================
    DIVIDER
 ========================================================= */
 
 .compare-divider {
-  width:
-    1px;
+  width: 1px;
 
   min-height:
     100%;
@@ -648,23 +559,19 @@ const collapsed = ref(false)
     var(--color-border);
 }
 
-
 /* =========================================================
    FOOTER
 ========================================================= */
 
 .compare-footer {
-  flex-shrink:
-    0;
+  flex-shrink: 0;
 
-  display:
-    flex;
+  display: flex;
 
   align-items:
     flex-start;
 
-  gap:
-    9px;
+  gap: 9px;
 
   padding:
     11px 18px;
@@ -676,36 +583,27 @@ const collapsed = ref(false)
     #f7faf9;
 }
 
-
 .compare-footer-icon {
-  flex-shrink:
-    0;
+  flex-shrink: 0;
 
   color:
     var(--color-primary);
 
-  font-size:
-    14px;
+  font-size: 14px;
 
-  line-height:
-    1.2;
+  line-height: 1.2;
 }
 
-
 .compare-footer p {
-  margin:
-    0;
+  margin: 0;
 
   color:
     var(--color-text-secondary);
 
-  font-size:
-    8px;
+  font-size: 8px;
 
-  line-height:
-    1.5;
+  line-height: 1.5;
 }
-
 
 /* =========================================================
    TABLET
@@ -718,22 +616,16 @@ const collapsed = ref(false)
         calc(100vw - 430px));
   }
 
-
   .compare-panel--collapsed {
-    width:
-      320px;
+    width: 320px;
   }
-
 
   .compare-content {
-    gap:
-      12px;
+    gap: 12px;
 
-    padding:
-      14px;
+    padding: 14px;
   }
 }
-
 
 /* =========================================================
    MOBILE
@@ -741,54 +633,41 @@ const collapsed = ref(false)
 
 @media (max-width: 800px) {
   .compare-panel {
-    width:
-      100%;
+    width: 100%;
 
-    max-width:
-      620px;
+    max-width: 620px;
 
-    max-height:
-      100%;
+    max-height: 100%;
   }
-
 
   .compare-panel--collapsed {
     width:
       min(330px,
         100%);
 
-    margin-left:
-      auto;
+    margin-left: auto;
   }
-
 
   .compare-content {
     grid-template-columns:
       1fr;
 
-    gap:
-      14px;
+    gap: 14px;
 
     overflow-y:
       auto;
   }
 
-
   .compare-divider {
-    width:
-      100%;
+    width: 100%;
 
-    min-height:
-      1px;
+    min-height: 1px;
 
-    height:
-      1px;
+    height: 1px;
   }
 
-
   .compare-column {
-    width:
-      100%;
+    width: 100%;
   }
 }
 </style>
