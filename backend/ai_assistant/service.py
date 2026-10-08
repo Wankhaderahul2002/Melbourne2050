@@ -3,10 +3,12 @@
 from copy import deepcopy
 import json
 import os
+import re
 from typing import Any
 
 from .context import use_context
 from .dispatcher import FUNCTION_HANDLERS, execute_function
+from .data_service import AreaResolutionError
 from .prompt import SYSTEM_PROMPT
 from .repository import DatabaseExecutionPending, DataAccessError, DataIntegrityError
 from .tools import TOOLS
@@ -49,6 +51,8 @@ def tool_result(name: str, arguments: dict) -> tuple[dict, bool]:
         return {"error": {"code": "unknown_tool", "message": "The requested tool is not supported."}}, True
     try:
         return public_evidence(execute_function(name, arguments)), False
+    except AreaResolutionError as exc:
+        return exc.result, False
     except ValueError:
         code, message = "invalid_arguments", "Invalid tool arguments or unknown, ambiguous or unsupported area/year/factor. Clarify the request or use metadata."
     except DatabaseExecutionPending:
@@ -72,11 +76,28 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
     if not isinstance(message, str) or not message.strip() or len(message) > 4000:
         raise ValueError("message must contain 1 to 4000 characters.")
     state = deepcopy(state or {})
+    pending = state.get("area_clarification")
+    selected = None
+    if pending:
+        # A follow-up must explicitly identify one candidate, not just say "yes".
+        choices = [row for row in pending["matches"] if any(
+            re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", message, re.IGNORECASE)
+            for value in (row["area"], row["sa2_code"])
+        )]
+        if len(choices) != 1:
+            return {"message": pending["message"], "actions": [], "data": [
+                {"function": "resolve_area", "result": pending}
+            ]}, state
+        selected = choices[0]
+        state.pop("area_clarification", None)
     client = client if client is not None else get_client()
     actions, data = [], []
     previous_id = state.get("previous_interaction_id")
     next_input: str | list = message.strip()
+    if selected:
+        next_input += f"\nConfirmed area: {selected['area']}; use SA2 code {selected['sa2_code']} for the pending request."
     call_ids = set()
+    clarification = None
     with use_context(state):
         for round_index in range(MAX_ROUNDS):
             kwargs = {
@@ -86,7 +107,7 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
             }
             if previous_id:
                 kwargs["previous_interaction_id"] = previous_id
-            if round_index == MAX_ROUNDS - 1:
+            if round_index == MAX_ROUNDS - 1 or clarification:
                 kwargs["generation_config"] = {"tool_choice": "none"}
             try:
                 response = client.interactions.create(**kwargs)
@@ -96,6 +117,13 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
             if not isinstance(previous_id, str) or not previous_id:
                 raise ChatError("The assistant returned an incomplete response.", "invalid_model_response")
             calls = [step for step in (getattr(response, "steps", None) or []) if getattr(step, "type", None) == "function_call"]
+            if clarification:
+                # Even if the model ignores tool_choice or picks a candidate in text,
+                # return the grounded question and never execute its guessed selection.
+                state["previous_interaction_id"] = previous_id
+                if clarification["status"] == "ambiguous":
+                    state["area_clarification"] = clarification
+                return {"message": clarification["message"], "actions": actions, "data": data or None}, state
             if not calls:
                 text = getattr(response, "output_text", None)
                 if not isinstance(text, str) or not text.strip():
@@ -111,7 +139,18 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                 if not isinstance(call_id, str) or not call_id or call_id in call_ids or not isinstance(name, str):
                     raise ChatError("The assistant returned an invalid tool request.", "invalid_tool_call")
                 call_ids.add(call_id)
-                result, is_error = tool_result(name, getattr(call, "arguments", None))
+                arguments = getattr(call, "arguments", None)
+                if selected and isinstance(arguments, dict):
+                    arguments = deepcopy(arguments)
+                    aliases = {pending["query"].casefold(), selected["area"].casefold(), selected["sa2_code"]}
+                    if isinstance(arguments.get("area"), str) and arguments["area"].strip().casefold() in aliases:
+                        arguments["area"] = selected["sa2_code"]
+                    if isinstance(arguments.get("areas"), list):
+                        arguments["areas"] = [selected["sa2_code"] if isinstance(area, str) and area.strip().casefold() in aliases
+                                              else area for area in arguments["areas"]]
+                result, is_error = (clarification, False) if clarification else tool_result(name, arguments)
+                if isinstance(result, dict) and result.get("status") in ("ambiguous", "not_found"):
+                    clarification = result
                 try:
                     if not isinstance(result, dict):
                         raise ValueError("Invalid tool result shape.")

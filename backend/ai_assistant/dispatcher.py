@@ -5,8 +5,10 @@ from inspect import signature
 
 if __package__:
     from . import functions
+    from .data_service import AreaResolutionError
 else:
     import functions
+    from data_service import AreaResolutionError
 
 FUNCTION_HANDLERS: dict[str, Callable[..., dict]] = {
     "get_area_scores": functions.get_area_scores,
@@ -38,4 +40,7 @@ def execute_function(name: str, arguments: dict) -> dict:
         signature(handler).bind(**arguments)
     except TypeError as exc:
         raise ValueError(f"Invalid arguments for {name}: {exc}") from exc
-    return handler(**arguments)
+    try:
+        return handler(**arguments)
+    except AreaResolutionError as exc:
+        return exc.result

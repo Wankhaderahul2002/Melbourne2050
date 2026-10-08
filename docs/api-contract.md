@@ -891,10 +891,44 @@ the repository, with user values bound separately. Connection failures raise
 sanitised errors, never substitute empty results.
 
 `get_area_scores` now reads the verified `v_suburb_positions` view, with
-`timeline_year` used for year validation. It resolves exact SA2 codes, then exact
-canonical names, then case-insensitive canonical names, then unique short names.
-Ambiguous names fail clearly. The fact query binds the resolved SA2 code and year;
-duplicate rows fail instead of selecting an arbitrary record.
+`timeline_year` used for year validation. The reusable
+`ai_assistant.data_service.resolve_area(area)` matches in this order: exact SA2
+code, exact canonical name, exact short name, partial canonical name, partial
+short name. Names are case-insensitive and trimmed; partial queries bind literal
+substrings using INSTR, so percent/underscore characters are not SQL wildcards.
+The first non-empty priority wins, but multiple SA2s at that priority are never
+automatically narrowed. Results are `resolved` (canonical `area`, `sa2_code`,
+`suburb_id`), `ambiguous` (`query`, `matches`, clarification `message`), or
+`not_found` (`query`, empty `matches`, helpful `message`).
+
+Data tools and `select_area` share this resolution logic. Existing DataService
+tools reuse their loaded suburb metadata; view-based scores and selection use
+the verified view identities. Python data functions raise `AreaResolutionError`
+for unresolved identities, with the structured outcome in `.result`. The
+dispatcher converts that exception into a normal tool result. Real database
+failures remain separate. The fact query binds the resolved SA2 code and year;
+duplicate rows fail instead of selecting an arbitrary record. Selection actions
+contain the canonical name and code; conflicting supplied identifiers fail.
+
+The chat service sends ambiguity to Gemini with `is_error=false`, stops further
+tool execution in that turn, and returns the resolver's clarification question.
+It retains the candidates in session state until the user names one canonical
+area or supplies its SA2 code. A vague "yes" repeats the question. The selected
+code replaces the original ambiguous name in subsequent tool arguments for the
+pending request. `reset_context=true` starts a new conversation instead.
+
+Offline resolver, conversation and executor checks from `backend`:
+
+```bash
+python -m unittest ai_assistant.test_function_framework ai_assistant.test_chat.ChatServiceTests ai_assistant.test_chat.DjangoExecutorTests -v
+```
+
+Read-only resolution and tool-result checks on EC2 from `backend`:
+
+```bash
+python manage.py shell -c "import json; from ai_assistant.data_service import resolve_area; print(json.dumps(resolve_area('Clayton'), indent=2))"
+python manage.py shell -c "import json; from ai_assistant.dispatcher import execute_function; print(json.dumps(execute_function('get_area_scores', {'area': 'Clayton', 'year': 2042}), indent=2))"
+```
 
 Run its read-only live test from `backend` on EC2 with the environment activated:
 

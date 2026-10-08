@@ -10,9 +10,11 @@ import math
 if __package__:
     from .constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
     from .repository import DataIntegrityError, Repository
+    from .validators import validate_non_empty_string
 else:
     from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
     from repository import DataIntegrityError, Repository
+    from validators import validate_non_empty_string
 
 
 OVERALL_REASON = (
@@ -56,6 +58,74 @@ def unavailable(collection: str, reason: str = OVERALL_REASON, **fields: object)
     return {**fields, "status": "methodology_unavailable", "reason": reason, collection: []}
 
 
+class AreaResolutionError(ValueError):
+    """Expected conversation outcome, carrying candidates rather than a DB failure."""
+
+    def __init__(self, result: dict) -> None:
+        self.result = result
+        super().__init__(result["message"])
+
+
+def resolve_area(area: str, repository: Repository | None = None, *, candidates: list[dict] | None = None) -> dict:
+    """Resolve code, exact names, then literal partial names, in priority order.
+
+    Names are case-insensitive and whitespace-trimmed. Existing DataService
+    metadata may be supplied to reuse its loaded identities without another query.
+    No candidate is chosen if the first matching priority contains multiple SA2s.
+    """
+    validate_non_empty_string(area, "area")
+    query = area.strip()
+    text = query.casefold()
+    rows = candidates if candidates is not None else (repository or Repository()).area_position_candidates(query)
+    identities = {}
+    for row in rows:
+        require(row, ("suburb_id", "sa2_code", "suburb_name", "short_name"))
+        if (type(row["suburb_id"]) is not int or not isinstance(row["sa2_code"], str)
+                or not row["sa2_code"] or not isinstance(row["suburb_name"], str)
+                or not row["suburb_name"].strip()
+                or row["short_name"] is not None and not isinstance(row["short_name"], str)):
+            raise DataIntegrityError("Invalid SA2 identity returned by the repository.")
+        identity = {key: row[key] for key in ("suburb_id", "sa2_code", "suburb_name", "short_name")}
+        previous = identities.get(row["sa2_code"])
+        if previous is not None and previous != identity:
+            raise DataIntegrityError("Conflicting identities for one SA2 code.")
+        identities[row["sa2_code"]] = identity
+    rows = sorted(identities.values(), key=lambda row: (row["suburb_name"].casefold(), row["sa2_code"]))
+    priorities = (
+        lambda row: row["sa2_code"] == query,
+        lambda row: row["suburb_name"].strip().casefold() == text,
+        lambda row: (row["short_name"] or "").strip().casefold() == text,
+        lambda row: text in row["suburb_name"].casefold(),
+        lambda row: text in (row["short_name"] or "").casefold(),
+    )
+    for matches_priority in priorities:
+        matches = [row for row in rows if matches_priority(row)]
+        if not matches:
+            continue
+        if len(matches) == 1:
+            row = matches[0]
+            return {"status": "resolved", "query": query, "area": row["suburb_name"],
+                    "sa2_code": row["sa2_code"], "suburb_id": row["suburb_id"]}
+        options = [{"area": row["suburb_name"], "sa2_code": row["sa2_code"]} for row in matches]
+        # Include codes when canonical names alone would still be ambiguous.
+        names = [option["area"] for option in options]
+        labels = [f"{option['area']} ({option['sa2_code']})" if names.count(option["area"]) > 1
+                  else option["area"] for option in options]
+        choices = " or ".join(labels) if len(labels) == 2 else ", ".join(labels[:-1]) + ", or " + labels[-1]
+        return {"status": "ambiguous", "query": query, "matches": options,
+                "message": f"I found several Melbourne 2050 areas matching {query}. Do you mean {choices}?"}
+    return {"status": "not_found", "query": query, "matches": [],
+            "message": f"I couldn't find a Melbourne 2050 area matching {query}. Please provide another area name or SA2 code."}
+
+
+def require_area(area: str, repository: Repository | None = None, *, candidates: list[dict] | None = None) -> dict:
+    """Stop data reads/actions until the requested identity is uniquely resolved."""
+    result = resolve_area(area, repository, candidates=candidates)
+    if result["status"] != "resolved":
+        raise AreaResolutionError(result)
+    return result
+
+
 def area_scores_from_view(area: str, year: int, repository: Repository | None = None) -> dict:
     """Resolve a validated identifier and transform the verified iteration 3 view.
 
@@ -70,27 +140,7 @@ def area_scores_from_view(area: str, year: int, repository: Repository | None = 
             raise DataIntegrityError("Invalid timeline year.")
     if year not in {row["year"] for row in years}:
         raise ValueError("The requested year is not present in timeline_year.")
-    identifier = area.strip()
-    candidates = repository.area_position_candidates(identifier)
-    for row in candidates:
-        require(row, ("suburb_id", "sa2_code", "suburb_name", "short_name"))
-        if (type(row["suburb_id"]) is not int or not isinstance(row["sa2_code"], str)
-                or not isinstance(row["suburb_name"], str)
-                or row["short_name"] is not None and not isinstance(row["short_name"], str)):
-            raise DataIntegrityError("Invalid SA2 identity returned by v_suburb_positions.")
-    # Priority matters: a full canonical name can also be another area's short name.
-    matches = [row for row in candidates if row["sa2_code"] == identifier]
-    if not matches:
-        matches = [row for row in candidates if row["suburb_name"] == identifier]
-    if not matches:
-        matches = [row for row in candidates if row["suburb_name"].strip().casefold() == identifier.casefold()]
-    if not matches:
-        matches = [row for row in candidates if (row["short_name"] or "").strip().casefold() == identifier.casefold()]
-    if not matches:
-        raise ValueError("No supported SA2 area matches the supplied name or code.")
-    if len(matches) > 1:
-        raise ValueError("The area name is ambiguous; supply its full ABS name or SA2 code.")
-    resolved = matches[0]
+    resolved = require_area(area, repository)
     rows = repository.area_position(resolved["sa2_code"], year)
     if not rows:
         raise ValueError("No iteration 3 data is available for this SA2 area in the requested year.")
@@ -179,16 +229,11 @@ class DataService:
             raise ValueError("The requested year is not present in timeline_year.")
 
     def resolve(self, identifier: str) -> dict:
-        """Prefer exact SA2 code/full name; never silently choose an ambiguous short name."""
-        text = identifier.strip().casefold()
-        matches = [row for row in self.areas if text in (row["sa2_code"].casefold(), row["name"].casefold())]
-        if not matches:
-            matches = [row for row in self.areas if row["short_name"].casefold() == text]
-        if not matches:
-            raise ValueError("No supported SA2 area matches the supplied name or code.")
-        if len(matches) != 1:
-            raise ValueError("The area name is ambiguous; supply its full ABS name or SA2 code.")
-        return matches[0]
+        """Reuse the shared resolver while preserving full metadata for consumers."""
+        resolved = require_area(identifier, candidates=[
+            {**row, "suburb_name": row["name"]} for row in self.areas
+        ])
+        return self.area_lookup[resolved["suburb_id"]]
 
     def select_factors(self, factors: list[str] | None) -> list[str]:
         if factors is None:

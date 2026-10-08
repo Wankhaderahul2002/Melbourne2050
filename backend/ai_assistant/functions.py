@@ -5,14 +5,14 @@ scores. Missing preference/similarity methodology is reported explicitly.
 """
 
 if __package__:
-    from .data_service import DataService, area_scores_from_view, canonical
+    from .data_service import DataService, area_scores_from_view, canonical, require_area
     from .constants import METADATA_QUERIES
     from .validators import (
         validate_constraints, validate_factor, validate_factors, validate_limit,
         validate_non_empty_string, validate_weights, validate_year,
     )
 else:
-    from data_service import DataService, area_scores_from_view, canonical
+    from data_service import DataService, area_scores_from_view, canonical, require_area
     from constants import METADATA_QUERIES
     from validators import (
         validate_constraints, validate_factor, validate_factors, validate_limit,
@@ -177,7 +177,7 @@ def select_area(area: str | None = None, sa2_code: str | None = None) -> dict:
 
     Return: {"type": "ui_action", "action": "select_area",
     "parameters": {"area": str | None, "sa2_code": str | None}}.
-    Identifier existence and agreement are checked by a future integration.
+    Resolve identity before building an action; ambiguous input requests clarification.
     """
     if area is not None:
         validate_non_empty_string(area, "area")
@@ -185,9 +185,16 @@ def select_area(area: str | None = None, sa2_code: str | None = None) -> dict:
         validate_non_empty_string(sa2_code, "sa2_code")
     if area is None and sa2_code is None:
         raise ValueError("select_area requires area or sa2_code.")
+    resolved = require_area(sa2_code if sa2_code is not None else area)
+    if sa2_code is not None and resolved["sa2_code"] != sa2_code.strip():
+        raise ValueError("sa2_code must be an exact supported SA2 code.")
+    if area is not None and sa2_code is not None:
+        named = require_area(area)
+        if named["sa2_code"] != resolved["sa2_code"]:
+            raise ValueError("area and sa2_code identify different SA2 areas.")
     return {
         "type": "ui_action", "action": "select_area",
-        "parameters": {"area": area, "sa2_code": sa2_code},
+        "parameters": {"area": resolved["area"], "sa2_code": resolved["sa2_code"]},
     }
 
 

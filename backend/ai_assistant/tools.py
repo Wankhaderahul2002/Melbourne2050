@@ -12,7 +12,7 @@ if __package__:
 else:
     from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
 
-AREA = {"type": "string", "description": "Full Greater Melbourne SA2 name, SA2 code, or unambiguous short name."}
+AREA = {"type": "string", "description": "Greater Melbourne area name (canonical, short or partial) or SA2 code. Ambiguous matches require user clarification; never choose a candidate yourself. After selection, use its SA2 code."}
 YEAR = {
     "type": "integer", "minimum": MIN_YEAR, "maximum": MAX_YEAR,
     "description": "Requested year; verify availability using metadata.",
@@ -134,8 +134,9 @@ TOOLS = [
     _tool(
         "select_area",
         "Use when the user asks to show, open, navigate to or select an SA2 area on the "
-        "interface. Supply at least one of area or sa2_code. Returns a UI action "
-        "request only; frontend execution is separate.",
+        "interface. Supply at least one of area or sa2_code. Resolves identity first; "
+        "ambiguous input returns candidates for user clarification, not an action. "
+        "A successful UI action contains canonical name and code; frontend execution is separate.",
         {"area": {"anyOf": [AREA, {"type": "null"}]},
          "sa2_code": {"anyOf": [{"type": "string"}, {"type": "null"}],
                       "description": "SA2 code as a string, if known."}}, [],

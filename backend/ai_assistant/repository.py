@@ -73,15 +73,15 @@ class Repository:
     def area_position_candidates(self, identifier: str) -> list[dict]:
         """Return name/code candidates without duplicating identities across years.
 
-        Match literal names, never LIKE patterns or fuzzy guesses. The service
-        chooses code/full-name matches before unambiguous short names.
+        Match literal substrings, never wildcard patterns or fuzzy guesses.
+        The shared resolver applies exact-match priority to these candidates.
         """
         return self._read("""
             SELECT DISTINCT suburb_id, sa2_code, suburb_name, short_name
             FROM v_suburb_positions
             WHERE sa2_code = %s
-               OR LOWER(TRIM(suburb_name)) = LOWER(%s)
-               OR LOWER(TRIM(short_name)) = LOWER(%s)
+               OR INSTR(LOWER(TRIM(suburb_name)), LOWER(%s)) > 0
+               OR INSTR(LOWER(TRIM(short_name)), LOWER(%s)) > 0
             ORDER BY sa2_code
         """, (identifier, identifier, identifier))
 

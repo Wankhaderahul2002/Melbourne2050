@@ -75,7 +75,8 @@ class ChatServiceTests(unittest.TestCase):
             reply(call("select_area", {"area": "Clayton"}, "area"), call("set_year", {"year": 2042}, "year")),
             reply(text="I have requested that view.", interaction_id="final-1"),
         )
-        result, state = service.chat("Show me Clayton in 2042", client=client)
+        with patch("ai_assistant.functions.require_area", return_value={"area": "Clayton", "sa2_code": "100000001"}):
+            result, state = service.chat("Show me Clayton in 2042", client=client)
         self.assertEqual([action["action"] for action in result["actions"]], ["select_area", "set_year"])
         inputs = client.interactions.create.call_args.kwargs["input"]
         self.assertEqual([item["call_id"] for item in inputs], ["area", "year"])
@@ -109,11 +110,12 @@ class ChatServiceTests(unittest.TestCase):
             call("invented_tool", {}, "unknown"), call("set_year", {}, "missing"),
             call("get_area_scores", {"area": "Clayton", "year": 2042}, "db"),
         ), reply(text="Project data is unavailable."))
-        result, _ = service.chat("Tell me about Clayton", client=client)
+        with patch.object(repository, "execute_read", side_effect=repository.DataAccessError("Test database failure")):
+            result, _ = service.chat("Tell me about Clayton", client=client)
         sent = client.interactions.create.call_args.kwargs["input"]
         self.assertTrue(all(item["is_error"] for item in sent))
         codes = [item["result"]["error"]["code"] for item in result["data"]]
-        self.assertEqual(codes, ["unknown_tool", "invalid_arguments", "database_unavailable"])
+        self.assertEqual(codes, ["unknown_tool", "invalid_arguments", "data_unavailable"])
         self.assertEqual([item["call_id"] for item in sent], ["unknown", "missing", "db"])
 
     def test_data_evidence_is_separate_and_internal_negative_value_removed(self) -> None:
@@ -124,7 +126,7 @@ class ChatServiceTests(unittest.TestCase):
         self.assertEqual(result["actions"], [])
         self.assertEqual(result["data"][0]["result"]["factors"]["healthcare"]["position"], 0)
         self.assertNotIn("stored_raw_value", json.dumps(result))
-        self.assertNotIn("stored_raw_value", json.dumps(client.interactions.create.call_args.kwargs))
+        self.assertNotIn("stored_raw_value", json.dumps(client.interactions.create.call_args.kwargs["input"]))
         self.assertIn("stored_raw_value", fixture["factors"]["healthcare"])
 
     def test_model_text_cannot_inject_actions(self) -> None:
@@ -167,6 +169,60 @@ class ChatServiceTests(unittest.TestCase):
         with patch.object(service, "execute_function", return_value={"invalid": float("nan")}):
             result, _ = service.chat("reset", client=self.client(reply(call("reset_view", {})), reply(text="Unable to complete.")))
         self.assertEqual(result["data"][0]["result"]["error"]["code"], "invalid_tool_result")
+
+    def ambiguity(self) -> dict:
+        from ai_assistant.data_service import resolve_area
+        return resolve_area("Clayton", candidates=[
+            {"suburb_id": 1, "suburb_name": "Clayton Central", "short_name": "Central", "sa2_code": "100000001"},
+            {"suburb_id": 2, "suburb_name": "Clayton South", "short_name": "South", "sa2_code": "100000002"},
+        ])
+
+    def test_ambiguity_reaches_gemini_and_blocks_guessed_tools(self) -> None:
+        ambiguity = self.ambiguity()
+        client = self.client(
+            reply(call("get_area_scores", {"area": "Clayton", "year": 2042}, "data"),
+                  call("select_area", {"area": "Clayton South"}, "guess")),
+            reply(call("get_area_scores", {"area": "Clayton South", "year": 2042}, "guess-again")),
+        )
+        with patch.object(service, "execute_function", return_value=ambiguity) as execute:
+            result, state = service.chat("What do Clayton's factor positions in 2042 tell us?", client=client)
+            execute.assert_called_once_with("get_area_scores", {"area": "Clayton", "year": 2042})
+        self.assertEqual(result["message"], ambiguity["message"])
+        self.assertEqual(result["actions"], [])
+        sent = client.interactions.create.call_args.kwargs
+        self.assertEqual(sent["generation_config"], {"tool_choice": "none"})
+        self.assertFalse(sent["input"][0]["is_error"])
+        self.assertEqual(json.loads(sent["input"][0]["result"][0]["text"])["matches"], ambiguity["matches"])
+        self.assertEqual(state["area_clarification"], ambiguity)
+
+    def test_clarification_requires_selection_and_resumes_with_code(self) -> None:
+        state = {"area_clarification": self.ambiguity(), "previous_interaction_id": "clarify"}
+        client = Mock()
+        result, unchanged = service.chat("yes", state, client)
+        client.interactions.create.assert_not_called()
+        self.assertEqual(result["message"], state["area_clarification"]["message"])
+        self.assertEqual(unchanged, state)
+        for selection in ("Clayton South please", "100000002"):
+            client = self.client(reply(call("get_area_scores", {"area": "Clayton", "year": 2042})), reply(text="Returned positions."))
+            with patch.object(service, "execute_function", return_value={"sa2_code": "100000002", "year": 2042}) as execute:
+                result, updated = service.chat(selection, state, client)
+                execute.assert_called_once_with("get_area_scores", {"area": "100000002", "year": 2042})
+            self.assertNotIn("area_clarification", updated)
+            self.assertIn("area_clarification", state)
+            self.assertEqual(client.interactions.create.call_args_list[0].kwargs["previous_interaction_id"], "clarify")
+
+    def test_area_not_found_is_a_conversation_result(self) -> None:
+        from ai_assistant.data_service import AreaResolutionError, resolve_area
+        missing = resolve_area("Atlantis", candidates=[])
+        with patch.object(service, "execute_function", side_effect=AreaResolutionError(missing)):
+            result, failed = service.tool_result("get_area_scores", {"area": "Atlantis", "year": 2042})
+        self.assertFalse(failed)
+        self.assertEqual(result["status"], "not_found")
+        client = self.client(reply(call("get_area_scores", {"area": "Atlantis", "year": 2042})), reply(text="Invented answer"))
+        with patch.object(service, "execute_function", return_value=missing):
+            result, state = service.chat("Atlantis?", client=client)
+        self.assertEqual(result["message"], missing["message"])
+        self.assertNotIn("area_clarification", state)
 
 
 @override_settings(ROOT_URLCONF=__name__, SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies")

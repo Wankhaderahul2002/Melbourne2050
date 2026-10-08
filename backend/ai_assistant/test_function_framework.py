@@ -13,7 +13,7 @@ if __package__:
     from .dispatcher import FUNCTION_HANDLERS, execute_function
     from .tools import TOOLS
     from .validators import validate_weights
-    from .data_service import DataService, area_scores_from_view
+    from .data_service import DataService, area_scores_from_view, resolve_area, require_area, AreaResolutionError
     from .repository import DataAccessError, DataIntegrityError, Repository
 else:
     import functions as f
@@ -21,7 +21,7 @@ else:
     from dispatcher import FUNCTION_HANDLERS, execute_function
     from tools import TOOLS
     from validators import validate_weights
-    from data_service import DataService, area_scores_from_view
+    from data_service import DataService, area_scores_from_view, resolve_area, require_area, AreaResolutionError
     from repository import DataAccessError, DataIntegrityError, Repository
 
 
@@ -116,8 +116,6 @@ class FrameworkTests(unittest.TestCase):
 
     def test_ui_action_contracts(self) -> None:
         cases = [
-            ("select_area", {"area": "Clayton"}, {"area": "Clayton", "sa2_code": None}),
-            ("select_area", {"sa2_code": "test-code"}, {"area": None, "sa2_code": "test-code"}),
             ("set_year", {"year": 2042}, {"year": 2042}),
             ("set_active_factors", {"factors": ["housing", "climate"]}, {"factors": ["housing", "climate"]}),
             ("set_active_factors", {"factors": []}, {"factors": []}),
@@ -269,6 +267,9 @@ class QueryIntegrationTests(unittest.TestCase):
         view_patcher = patch.object(f, "area_scores_from_view", side_effect=lambda area, year: area_scores_from_view(area, year, self.repository))
         view_patcher.start()
         self.addCleanup(view_patcher.stop)
+        resolution_patcher = patch.object(f, "require_area", side_effect=lambda area: require_area(area, self.repository))
+        resolution_patcher.start()
+        self.addCleanup(resolution_patcher.stop)
 
     def executor(self, sql: str, parameters: tuple) -> list[dict]:
         self.assertTrue(sql.lstrip().upper().startswith("SELECT"))
@@ -308,6 +309,63 @@ class QueryIntegrationTests(unittest.TestCase):
     def test_view_resolution_supports_unique_short_name(self) -> None:
         self.db.execute("UPDATE suburb SET name='Beta - South' WHERE suburb_id=3")
         self.assertEqual(f.get_area_scores("Beta", 2042)["area"], "Beta - South")
+
+    def test_shared_resolver_clayton_and_unknown_names(self) -> None:
+        self.db.execute("UPDATE suburb SET name='Clayton Central', short_name='Central' WHERE suburb_id=1")
+        self.db.execute("UPDATE suburb SET name='Clayton South', short_name='South' WHERE suburb_id=2")
+        for query in ("Clayton Central", "100000001", " clayton CENTRAL ", "central", "ton Cent"):
+            with self.subTest(query=query):
+                result = resolve_area(query, self.repository)
+                self.assertEqual(result["status"], "resolved")
+                self.assertEqual(result["area"], "Clayton Central")
+                self.assertEqual(result["sa2_code"], "100000001")
+        result = resolve_area("Clayton", self.repository)
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["matches"], [
+            {"area": "Clayton Central", "sa2_code": "100000001"},
+            {"area": "Clayton South", "sa2_code": "100000002"},
+        ])
+        self.assertIn("Do you mean Clayton Central or Clayton South?", result["message"])
+        self.assertEqual(resolve_area("Atlantis", self.repository)["status"], "not_found")
+
+    def test_resolver_priority_and_partial_short_names(self) -> None:
+        self.db.execute("UPDATE suburb SET short_name='Beta' WHERE suburb_id=1")
+        self.assertEqual(resolve_area("beta", self.repository)["sa2_code"], "100000003")
+        self.db.execute("UPDATE suburb SET short_name='pha' WHERE suburb_id=3")
+        self.assertEqual(resolve_area("pha", self.repository)["sa2_code"], "100000003")
+        self.db.execute("UPDATE suburb SET short_name='Friendly label' WHERE suburb_id=3")
+        self.assertEqual(resolve_area("friendly", self.repository)["sa2_code"], "100000003")
+        for query in ("%", "_", "' OR 1=1 --"):
+            self.assertEqual(resolve_area(query, self.repository)["status"], "not_found")
+
+    def test_all_area_tools_share_ambiguity_without_reading_positions(self) -> None:
+        for name, arguments in (
+            ("get_area_scores", {"area": "Alpha", "year": 2042}),
+            ("compare_areas", {"areas": ["Alpha", "Beta"], "year": 2042}),
+            ("get_area_timeseries", {"area": "Alpha"}),
+            ("find_similar_areas", {"area": "Alpha", "year": 2042}),
+            ("select_area", {"area": "Alpha"}),
+        ):
+            with self.subTest(name=name), patch.object(self.repository, "positions") as positions, patch.object(self.repository, "area_position") as position:
+                result = execute_function(name, arguments)
+                self.assertEqual(result["status"], "ambiguous")
+                self.assertEqual(len(result["matches"]), 2)
+                positions.assert_not_called()
+                position.assert_not_called()
+        result = execute_function("get_area_scores", {"area": "Atlantis", "year": 2042})
+        self.assertEqual(result["status"], "not_found")
+
+    def test_partial_resolution_is_reused_by_data_and_ui_tools(self) -> None:
+        self.assertEqual(f.get_area_scores("East", 2042)["sa2_code"], "100000001")
+        self.assertEqual(f.get_area_timeseries("East")["sa2_code"], "100000001")
+        comparison = f.compare_areas(["East", "Beta"], 2042)
+        self.assertEqual(comparison["areas"][0]["sa2_code"], "100000001")
+        for arguments in ({"area": "East"}, {"sa2_code": "100000001"}, {"area": "East", "sa2_code": "100000001"}):
+            self.assertEqual(f.select_area(**arguments)["parameters"], {"area": "Alpha - East", "sa2_code": "100000001"})
+        with self.assertRaises(ValueError):
+            f.select_area("Beta", "100000001")
+        with self.assertRaises(AreaResolutionError):
+            f.select_area("Alpha")
 
     def test_view_preserves_nulls_rent_and_quality_summaries(self) -> None:
         result = f.get_area_scores("Sparse", 2042)
