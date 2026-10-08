@@ -232,7 +232,7 @@ class ChatHTTPTests(SimpleTestCase):
 
 
 class DjangoExecutorTests(unittest.TestCase):
-    @override_settings(AI_ASSISTANT_DB_ENABLED=True)
+    @override_settings(AI_ASSISTANT_DB_ENABLED=False)
     def test_existing_django_connection_and_bound_parameters(self) -> None:
         cursor = Mock()
         cursor.description = [("value",)]
@@ -242,12 +242,30 @@ class DjangoExecutorTests(unittest.TestCase):
             self.assertEqual(repository.execute_read("SELECT %s AS value", (1,)), [{"value": 1}])
             cursor.execute.assert_called_once_with("SELECT %s AS value", (1,))
 
-    @override_settings(AI_ASSISTANT_DB_ENABLED=False)
-    def test_disabled_means_no_cursor(self) -> None:
+    def test_expected_read_statements_and_empty_results(self) -> None:
+        for sql in (" select\n1", "SHOW TABLES", "DESCRIBE suburb", "DESC suburb"):
+            with self.subTest(sql=sql), patch("django.db.connection.cursor") as factory:
+                cursor = factory.return_value.__enter__.return_value
+                cursor.description = [("value",)]
+                cursor.fetchall.return_value = []
+                self.assertEqual(repository.execute_read(sql, ()), [])
+                cursor.execute.assert_called_once_with(sql, ())
+
+    def test_duplicate_column_names_are_rejected(self) -> None:
         with patch("django.db.connection.cursor") as factory:
-            with self.assertRaises(repository.DatabaseExecutionPending):
-                repository.execute_read("SELECT 1", ())
-            factory.assert_not_called()
+            cursor = factory.return_value.__enter__.return_value
+            cursor.description = [("value",), ("value",)]
+            with self.assertRaises(repository.DataIntegrityError):
+                repository.execute_read("SELECT 1 AS value, 2 AS value", ())
+
+    def test_parameter_values_are_not_checked_as_sql(self) -> None:
+        payload = "Clayton'; DROP TABLE suburb; --"
+        with patch("django.db.connection.cursor") as factory:
+            cursor = factory.return_value.__enter__.return_value
+            cursor.description = [("suburb_name",)]
+            cursor.fetchall.return_value = []
+            repository.execute_read("SELECT suburb_name FROM v_suburb_positions WHERE suburb_name = %s", (payload,))
+            self.assertEqual(cursor.execute.call_args.args[1], (payload,))
 
     @override_settings(AI_ASSISTANT_DB_ENABLED=True)
     def test_writes_and_database_errors_are_rejected(self) -> None:
@@ -256,9 +274,17 @@ class DjangoExecutorTests(unittest.TestCase):
             with self.assertRaises(repository.DataAccessError) as caught:
                 repository.execute_read("SELECT 1", ())
             self.assertNotIn("SECRET", str(caught.exception))
-        for sql in ("DELETE FROM suburb", "SELECT 1; DROP TABLE suburb"):
-            with self.assertRaises(ValueError):
+        for sql in (
+            "INSERT INTO suburb VALUES (1)", "UPDATE suburb SET name = 'x'",
+            "DELETE FROM suburb", "DROP TABLE suburb", "ALTER TABLE suburb ADD x INT",
+            "CREATE TABLE x (id INT)", "TRUNCATE TABLE suburb", "SELECT 1; DROP TABLE suburb",
+            "SELECT 1 INTO OUTFILE '/tmp/test'", "SELECT * FROM suburb FOR UPDATE",
+            "SELECT 1 /*! INTO OUTFILE '/tmp/test' */", "SELECT 1 -- comment",
+            "SELECT 1 # comment", "", None, "SELECTED value", "CALL write_data()",
+        ):
+            with self.subTest(sql=sql), patch("django.db.connection.cursor") as factory, self.assertRaises(ValueError):
                 repository.execute_read(sql, ())
+            factory.assert_not_called()
 
 
 if __name__ == "__main__":

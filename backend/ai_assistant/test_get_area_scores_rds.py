@@ -1,7 +1,7 @@
 """Opt-in, read-only EC2 smoke test; no test database is created.
 
 From backend on EC2:
-AI_ASSISTANT_DB_ENABLED=true python -m ai_assistant.test_get_area_scores_rds --run-on-ec2
+python -m ai_assistant.test_get_area_scores_rds --run-on-ec2
 
 The suburb is selected from actual 2042 view rows, never an assumed display name.
 Importing this module makes no database or Gemini request.

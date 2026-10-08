@@ -14,7 +14,7 @@ if __package__:
     from .tools import TOOLS
     from .validators import validate_weights
     from .data_service import DataService, area_scores_from_view
-    from .repository import DataAccessError, DataIntegrityError, DatabaseExecutionPending, Repository
+    from .repository import DataAccessError, DataIntegrityError, Repository
 else:
     import functions as f
     from constants import SUPPORTED_FACTORS
@@ -22,11 +22,11 @@ else:
     from tools import TOOLS
     from validators import validate_weights
     from data_service import DataService, area_scores_from_view
-    from repository import DataAccessError, DataIntegrityError, DatabaseExecutionPending, Repository
+    from repository import DataAccessError, DataIntegrityError, Repository
 
 
 class FrameworkTests(unittest.TestCase):
-    def test_only_database_execution_remains_disabled_for_data_tools(self) -> None:
+    def test_data_tools_reach_repository_and_preserve_access_errors(self) -> None:
         calls = {
             "get_area_scores": {"area": "Clayton", "year": 2042},
             "compare_areas": {"areas": ["Clayton", "Box Hill"], "year": 2042},
@@ -38,19 +38,19 @@ class FrameworkTests(unittest.TestCase):
             "find_similar_areas": {"area": "Clayton", "year": 2042},
             "get_data_metadata": {},
         }
-        for name, arguments in calls.items():
-            with self.subTest(name=name), self.assertRaisesRegex(DatabaseExecutionPending, "execution is disabled"):
-                execute_function(name, arguments)
+        with patch(f"{Repository.__module__}.execute_read", side_effect=DataAccessError("Test adapter failure")):
+            for name, arguments in calls.items():
+                with self.subTest(name=name), self.assertRaisesRegex(DataAccessError, "Test adapter failure"):
+                    execute_function(name, arguments)
 
     def test_frontend_state_has_no_database_backed_invention(self) -> None:
         with self.assertRaisesRegex(NotImplementedError, "frontend/session-state"):
             f.get_ui_state()
 
-    def test_disabled_execution_does_not_attempt_network_access(self) -> None:
-        with patch("socket.create_connection") as connect:
-            with self.assertRaises(DatabaseExecutionPending):
-                Repository().years()
-            connect.assert_not_called()
+    def test_injected_executor_does_not_use_django_executor(self) -> None:
+        with patch(f"{Repository.__module__}.execute_read") as execute:
+            self.assertEqual(Repository(lambda sql, parameters: []).years(), [])
+            execute.assert_not_called()
 
     def test_invalid_inputs_fail_before_integration(self) -> None:
         cases = [
@@ -172,8 +172,9 @@ class FrameworkTests(unittest.TestCase):
         for factor in SUPPORTED_FACTORS:
             with self.subTest(factor=factor):
                 self.assertEqual(f.show_top_areas(2042, factor)["parameters"]["factor"], factor)
-                with self.assertRaises(NotImplementedError):
+                with patch.object(f, "DataService") as service:
                     f.get_area_timeseries("Clayton", factor)
+                    service.return_value.timeseries.assert_called_once_with("Clayton", factor)
 
 
 class QueryIntegrationTests(unittest.TestCase):

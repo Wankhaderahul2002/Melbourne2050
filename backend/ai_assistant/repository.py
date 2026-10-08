@@ -2,15 +2,15 @@
 
 get_area_scores uses the verified v_suburb_positions view. Other queries retain
 their documented base columns until their view mappings are verified separately.
-Execution uses Django's existing connection only when AI_ASSISTANT_DB_ENABLED is
-enabled on EC2. Implementation prepared; requires EC2/RDS integration testing.
+Execution uses Django's existing connection for authorised read queries.
 """
 
 from collections.abc import Callable, Mapping, Sequence
+import re
 
 
 class DatabaseExecutionPending(NotImplementedError):
-    """The deliberately disabled database execution boundary was reached."""
+    """Legacy compatibility exception; the Django executor no longer raises it."""
 
 
 class DataAccessError(RuntimeError):
@@ -22,21 +22,18 @@ class DataIntegrityError(RuntimeError):
 
 
 def execute_read(sql: str, parameters: tuple) -> list[dict]:
-    """Execute a bound SELECT via Django; disabled by default, including locally.
+    """Execute a single bound read statement via Django's existing connection.
 
-    Implementation prepared; requires EC2/RDS integration testing. No independent
-    connection or credentials. Callers needing snapshot isolation can wrap a full
-    request in an appropriately configured Django transaction on EC2.
+    SQL must be a repository-owned template, with user values passed separately.
+    This conservative statement check is not a parser for arbitrary untrusted SQL.
+    Callers needing snapshot isolation can wrap a full request in an appropriately
+    configured Django transaction.
     """
-    pending = "AI assistant database execution is disabled pending authorised EC2/RDS access."
-    try:
-        from django.conf import settings
-    except ImportError:
-        raise DatabaseExecutionPending(pending) from None
-    if not settings.configured or not getattr(settings, "AI_ASSISTANT_DB_ENABLED", False):
-        raise DatabaseExecutionPending(pending)
-    if not sql.lstrip().upper().startswith("SELECT ") or ";" in sql:
-        raise ValueError("The assistant repository permits a single SELECT statement only.")
+    if (not isinstance(sql, str)
+            or not re.match(r"^\s*(SELECT|SHOW|DESCRIBE|DESC)\s+", sql, re.IGNORECASE)
+            or any(marker in sql for marker in (";", "--", "#", "/*"))
+            or re.search(r"\bINTO\b|\bFOR\s+UPDATE\b", sql, re.IGNORECASE)):
+        raise ValueError("The assistant repository permits a single read-only SELECT, SHOW, DESCRIBE or DESC statement only.")
     from django.db import connection, DatabaseError
 
     try:

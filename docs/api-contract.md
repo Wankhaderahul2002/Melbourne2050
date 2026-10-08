@@ -882,11 +882,13 @@ The assistant's Python tools use `ai_assistant.repository.Repository` and
 new HTTP endpoint. The source is the October 5, 2026 **Melbourne 2050 — database
 reference**, together with its ER diagram.
 
-**Execution requires `AI_ASSISTANT_DB_ENABLED=true`.** The existing
-`repository.execute_read(sql, parameters)` adapter uses Django's configured
+The `repository.execute_read(sql, parameters)` adapter uses Django's configured
 connection and bound query parameters, returning dictionaries keyed by cursor
-column names. Otherwise it raises `DatabaseExecutionPending`. Connection failures
-raise sanitised errors, never substitute empty results.
+column names. Authorised execution no longer requires `AI_ASSISTANT_DB_ENABLED`.
+Only single SELECT, SHOW, DESCRIBE or DESC statements are accepted; write statements,
+comments, semicolons, INTO and FOR UPDATE are rejected. SQL templates are owned by
+the repository, with user values bound separately. Connection failures raise
+sanitised errors, never substitute empty results.
 
 `get_area_scores` now reads the verified `v_suburb_positions` view, with
 `timeline_year` used for year validation. It resolves exact SA2 codes, then exact
@@ -897,7 +899,7 @@ duplicate rows fail instead of selecting an arbitrary record.
 Run its read-only live test from `backend` on EC2 with the environment activated:
 
 ```bash
-AI_ASSISTANT_DB_ENABLED=true python -m ai_assistant.test_get_area_scores_rds --run-on-ec2
+python -m ai_assistant.test_get_area_scores_rds --run-on-ec2
 ```
 
 The test selects a real SA2 with a 2042 view row and verifies the transformed
