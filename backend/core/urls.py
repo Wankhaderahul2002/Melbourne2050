@@ -16,7 +16,7 @@ from .views import (
     liveability_v3_areas,
     liveability_v3_config,
     liveability_v3_info,
-    liveability_v3_scores,
+    liveability_v3_positions,
     team_members,
 )
 
@@ -74,9 +74,9 @@ urlpatterns = [
         name="liveability-v3-areas",
     ),
     path(
-        "v3/liveability/scores/",
-        liveability_v3_scores,
-        name="liveability-v3-scores",
+        "v3/liveability/positions/",
+        liveability_v3_positions,
+        name="liveability-v3-positions",
     ),
     path(
         "v3/liveability/info/",
