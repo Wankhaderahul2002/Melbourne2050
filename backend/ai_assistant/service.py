@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 import os
 import re
+import time
 from typing import Any
 
 from .context import use_context
@@ -12,10 +13,33 @@ from .data_service import AreaResolutionError
 from .prompt import SYSTEM_PROMPT
 from .repository import DatabaseExecutionPending, DataAccessError, DataIntegrityError
 from .tools import TOOLS
+from .validators import validate_ui_action
 
 MAX_ROUNDS = 4
 MAX_TOOL_CALLS = 16
 MAX_RESULT_BYTES = 500_000
+GEMINI_MAX_ATTEMPTS = 3
+GEMINI_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
+def create_interaction(client: Any, **kwargs: Any) -> Any:
+    """Retry only the failed Gemini request, never replay local tools or actions."""
+    for attempt in range(GEMINI_MAX_ATTEMPTS):
+        try:
+            return client.interactions.create(**kwargs)
+        except Exception as exc:
+            # Interactions uses status_code; the standard SDK uses code.
+            status = getattr(exc, "status_code", None)
+            if status is None:
+                status = getattr(exc, "code", None)
+            transient = type(status) is int and status in GEMINI_RETRY_STATUSES
+            if transient and attempt + 1 < GEMINI_MAX_ATTEMPTS:
+                time.sleep(0.5 * 2 ** attempt)
+                continue
+            raise ChatError(
+                "The assistant service is temporarily unavailable. Please try again.",
+                "gemini_unavailable", 503 if transient else 502,
+            ) from None
 
 
 class ChatError(RuntimeError):
@@ -109,10 +133,7 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                 kwargs["previous_interaction_id"] = previous_id
             if round_index == MAX_ROUNDS - 1 or clarification:
                 kwargs["generation_config"] = {"tool_choice": "none"}
-            try:
-                response = client.interactions.create(**kwargs)
-            except Exception:
-                raise ChatError("The assistant service is temporarily unavailable. Please try again.", "gemini_unavailable") from None
+            response = create_interaction(client, **kwargs)
             previous_id = getattr(response, "id", None)
             if not isinstance(previous_id, str) or not previous_id:
                 raise ChatError("The assistant returned an incomplete response.", "invalid_model_response")
@@ -154,6 +175,8 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                 try:
                     if not isinstance(result, dict):
                         raise ValueError("Invalid tool result shape.")
+                    if result.get("type") == "ui_action":
+                        validate_ui_action(result, tool_name=name)
                     encoded = json.dumps(result, allow_nan=False)
                 except (TypeError, ValueError):
                     result = {"error": {"code": "invalid_tool_result", "message": "The tool returned unusable data."}}

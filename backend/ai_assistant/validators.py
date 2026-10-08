@@ -49,6 +49,36 @@ def validate_limit(limit: int) -> None:
         raise ValueError("limit must be a positive integer.")
 
 
+def validate_ui_action(value: dict, tool_name: str | None = None) -> None:
+    """Enforce the frontend action allowlist; never accept code or extra fields."""
+    schemas = {
+        "select_area": {"area", "sa2_code"}, "set_year": {"year"},
+        "set_active_factors": {"factors"}, "show_top_areas": {"year", "factor", "limit"},
+        "reset_view": set(),
+    }
+    if not isinstance(value, dict) or set(value) != {"type", "action", "parameters"}:
+        raise ValueError("Invalid UI action structure.")
+    name, parameters = value["action"], value["parameters"]
+    if (value["type"] != "ui_action" or not isinstance(name, str) or name not in schemas
+            or tool_name is not None and name != tool_name
+            or not isinstance(parameters, dict) or set(parameters) != schemas[name]):
+        raise ValueError("Unsupported UI action or parameters.")
+    if name == "select_area":
+        validate_non_empty_string(parameters["area"], "area")
+        code = parameters["sa2_code"]
+        if not isinstance(code, str) or len(code) != 9 or not code.isascii() or not code.isdigit():
+            raise ValueError("Invalid SA2 code in UI action.")
+    if name in ("set_year", "show_top_areas"):
+        validate_year(parameters["year"])
+    if name == "set_active_factors":
+        if parameters["factors"] is None:
+            raise ValueError("An action requires a factor list.")
+        validate_factors(parameters["factors"])
+    if name == "show_top_areas":
+        validate_factor(parameters["factor"])
+        validate_limit(parameters["limit"])
+
+
 def validate_number(value: float, name: str) -> None:
     """Require a finite JSON number, excluding booleans."""
     if type(value) not in (int, float) or (

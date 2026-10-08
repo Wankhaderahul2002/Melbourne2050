@@ -877,6 +877,9 @@ Validation-error response: `400 Bad Request`
 
 ### AI assistant database query layer (iteration 3)
 
+For POST `/api/ai/chat/`, cookie/session behavior, action schemas, error responses
+and frontend handoff, see [AI chat API contract](ai-chat-api.md).
+
 The assistant's Python tools use `ai_assistant.repository.Repository` and
 `ai_assistant.data_service.DataService`. This is a local function contract, not a
 new HTTP endpoint. The source is the October 5, 2026 **Melbourne 2050 — database
@@ -986,8 +989,9 @@ Response semantics:
 - Bad inputs/unknown or ambiguous areas raise `ValueError`. Adapter failures are
   sanitised as `DataAccessError`, rather than exposing SQL, endpoints or credentials.
   Database data that violates the contract raises `DataIntegrityError`.
-- UI actions remain structured requests for the frontend. `get_ui_state` still
-  awaits a frontend/session-state provider; the reference defines no UI state table.
+- UI actions remain structured requests for the frontend. `get_ui_state` reads
+  the chat request's frontend-reported snapshot and session context; no UI state
+  table or confirmed frontend execution is assumed.
 
 Offline validation from the repository root:
 

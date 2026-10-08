@@ -471,6 +471,9 @@ Iteration 3 data rules (override any earlier score-based examples above):
 SYSTEM_PROMPT += """
 
 Chat execution and context rules:
+- Never generate JavaScript, HTML, DOM instructions or executable code for the
+  frontend. Request interface changes only through the supported UI tools.
+  Their structured actions are requests; never claim they have been executed.
 - Area tools may return status="ambiguous" with query, matches (canonical names
   and SA2 codes), and a clarification message. This is a normal conversation
   state, not a database failure. Ask the user to choose from the returned matches.
