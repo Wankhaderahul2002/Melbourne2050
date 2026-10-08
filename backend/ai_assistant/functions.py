@@ -1,14 +1,19 @@
-"""Stable interfaces; database and DS integrations intentionally remain pending.
+"""Validated iteration 3 tools with isolated, explicitly enabled database execution.
 
-UI builders describe actions only; they neither execute them nor persist state.
+UI builders describe actions only. Positions are neutral, not higher-is-better
+scores. Missing preference/similarity methodology is reported explicitly.
 """
 
 if __package__:
+    from .data_service import DataService, area_scores_from_view, canonical
+    from .constants import METADATA_QUERIES
     from .validators import (
         validate_constraints, validate_factor, validate_factors, validate_limit,
         validate_non_empty_string, validate_weights, validate_year,
     )
 else:
+    from data_service import DataService, area_scores_from_view, canonical
+    from constants import METADATA_QUERIES
     from validators import (
         validate_constraints, validate_factor, validate_factors, validate_limit,
         validate_non_empty_string, validate_weights, validate_year,
@@ -16,25 +21,27 @@ else:
 
 
 def get_area_scores(area: str, year: int) -> dict:
-    """Retrieve one SA2 area's scores for a supported data year.
+    """Read one resolved SA2/year from the verified v_suburb_positions view.
 
-    Future return: {"area": str, "sa2_code": str | None, "year": int,
-    "livability_score": float | None, "factors": {factor: {"score": float | None,
-    "indicators": dict}}}. Factors are housing, climate, population, green_space,
-    healthcare and schools. Indicator names remain unspecified.
+    Return: {area, short_name, sa2_code, year, overall_score: None, location:
+    {lga_name, region, centroid_lat, centroid_lon}, factors: {code: {position}},
+    data_quality: {factors_available, factors_missing, any_extrapolated,
+    any_estimated}, value_semantics}. Housing additionally exposes raw_value
+    from housing_rent. Null positions stay null; zero remains a valid position.
+    Resolution prefers SA2 code, then canonical full name, then an unambiguous
+    short name. No universal score or unexposed raw indicators are calculated.
     """
     validate_non_empty_string(area, "area")
     validate_year(year)
-    raise NotImplementedError(
-        "get_area_scores requires integration with the Melbourne 2050 database."
-    )
+    return area_scores_from_view(area, year)
 
 
 def compare_areas(areas: list[str], year: int, factors: list[str] | None = None) -> dict:
-    """Compare two or more distinct SA2 areas for one year.
+    """Compare distinct SA2 profiles without declaring a neutral axis better.
 
-    Future return: {"year": int, "areas": list, "factors_used": list[str]}.
-    Area entry details await the agreed database/DS contract.
+    Return: {year, areas: [get_area_scores-shaped profiles], factors_used,
+    value_semantics}. Optional factors limit the comparison, with schools mapped
+    to education. All identifiers must resolve to distinct supported areas.
     """
     if not isinstance(areas, list) or len(areas) < 2:
         raise ValueError("areas must be a list of at least two area names.")
@@ -44,122 +51,125 @@ def compare_areas(areas: list[str], year: int, factors: list[str] | None = None)
         raise ValueError("areas must contain at least two distinct area names.")
     validate_year(year)
     validate_factors(factors)
-    raise NotImplementedError(
-        "compare_areas requires database integration and an agreed comparison output."
-    )
+    return DataService().compare(areas, year, factors)
 
 
 def get_area_timeseries(area: str, factor: str | None = None) -> dict:
-    """Retrieve overall or factor scores across supported projection years.
+    """Retrieve chronological observations for every stored timeline year.
 
-    Future return: {"area": str, "factor": str | None,
-    "series": [{"year": int, "score": float | None}]}.
+    Return: {area, sa2_code, factor, series: [{year, score: None, is_projection,
+    position, availability, ...factor detail}], value_semantics, reason}.
+    When factor is None, each entry instead includes all factors and the explicit
+    unavailable overall-score status. Missing rows remain not_recorded, never zero.
     """
     validate_non_empty_string(area, "area")
     validate_factor(factor)
-    raise NotImplementedError(
-        "get_area_timeseries requires integration with the Melbourne 2050 database."
-    )
+    return DataService().timeseries(area, factor)
 
 
 def search_areas(year: int, constraints: dict, factors: list[str] | None = None) -> dict:
-    """Search SA2 areas using factor min/max bounds; filtering remains pending.
+    """Filter neutral positions by inclusive factor min/max bounds (0 to 100).
 
-    Future return: {"year": int, "constraints": dict, "matches": list}.
-    Match entry details await integration; no score range is assumed.
+    Return: {year, constraints, matches: [profiles], factors_used,
+    value_semantics, excluded_incomplete_count}. Every selected/constrained factor
+    must be available. Constraints are positions, never rent/native-unit budgets.
     """
     validate_year(year)
     validate_constraints(constraints)
     validate_factors(factors)
-    raise NotImplementedError(
-        "search_areas requires database integration and structured score filtering."
-    )
+    return DataService().search(year, constraints, factors)
 
 
 def get_top_areas(year: int, factor: str | None = None, limit: int = 5) -> dict:
-    """Retrieve top areas by overall livability or one factor; ranking is pending.
+    """Order a named factor's highest axis positions; this is not a best-area ranking.
 
-    Future return: {"year": int, "factor": str | None, "limit": int, "areas": list}.
-    Ranked entry details await the agreed backend/DS contract.
+    Return: {year, factor, limit, areas: [profiles], ranking_basis,
+    value_semantics, is_preference_ranking: False, warning, excluded_incomplete_count}.
+    Ties use SA2 code for stable display. factor=None returns areas=[] with
+    status=methodology_unavailable and a reason; no overall score is invented.
     """
     validate_year(year)
     validate_factor(factor)
     validate_limit(limit)
-    raise NotImplementedError(
-        "get_top_areas requires database integration and backend/DS ranking logic."
-    )
+    return DataService().top(year, factor, limit)
 
 
 def get_change_rankings(
     start_year: int, end_year: int, factor: str | None = None,
     limit: int = 5, direction: str = "improvement",
 ) -> dict:
-    """Rank score changes between two years in the requested direction.
+    """Rank numerical position increases/decreases between two ordered years.
 
-    Future return: {"start_year": int, "end_year": int, "factor": str | None,
-    "direction": str, "areas": list}. Change calculation and ordering await DS.
+    Return: {start_year, end_year, factor, direction, areas: [{area, sa2_code,
+    start_position, end_position, position_change, start, end}], value_semantics,
+    excluded_incomplete_count, warning}. Areas missing either endpoint are excluded.
+    improvement/decline or factor=None return an explicit methodology_unavailable
+    status because neutral-axis movement is not itself improvement or decline.
     """
     validate_year(start_year, "start_year")
     validate_year(end_year, "end_year")
     validate_factor(factor)
     validate_limit(limit)
-    if not isinstance(direction, str) or direction not in ("improvement", "decline"):
-        raise ValueError("direction must be improvement or decline.")
-    raise NotImplementedError(
-        "get_change_rankings requires database integration and DS change-ranking logic."
-    )
+    if start_year >= end_year:
+        raise ValueError("start_year must be earlier than end_year.")
+    if not isinstance(direction, str) or direction not in ("improvement", "decline", "increase", "decrease"):
+        raise ValueError("direction must be improvement, decline, increase or decrease.")
+    return DataService().changes(start_year, end_year, factor, limit, direction)
 
 
 def recommend_areas(
     year: int, weights: dict[str, float],
     excluded_factors: list[str] | None = None, limit: int = 5,
 ) -> dict:
-    """Accept Gemini-interpreted priorities for ranking by backend/DS only.
+    """Prepare complete candidate profiles and report missing recommendation methodology.
 
-    Future return: {"year": int, "weights": dict, "excluded_factors": list[str],
-    "recommendations": list}. No normalisation, exclusion policy or ranking
-    formula is implemented; these decisions belong to the agreed DS integration.
+    Return: {year, weights, excluded_factors, limit, recommendations: [], status:
+    methodology_unavailable, reason, eligible_area_count, excluded_incomplete_count,
+    required_inputs}. No current formula or target choices were supplied. Positive
+    non-excluded weights select required factors; incomplete profiles are excluded.
+    Neither Gemini nor this function invents a matching formula or ranking.
     """
     validate_year(year)
     validate_weights(weights)
     validate_factors(excluded_factors)
     validate_limit(limit)
-    raise NotImplementedError(
-        "recommend_areas requires database integration and DS recommendation logic; "
-        "Gemini must not rank areas."
-    )
+    excluded = {canonical(factor) for factor in (excluded_factors or [])}
+    if not any(value > 0 and canonical(key) not in excluded for key, value in weights.items()):
+        raise ValueError("At least one non-excluded factor must have positive weight.")
+    return DataService().recommend(year, weights, excluded_factors or [], limit)
 
 
 def find_similar_areas(
     area: str, year: int, factors: list[str] | None = None, limit: int = 5,
 ) -> dict:
-    """Find similar SA2 profiles using a future agreed DS similarity method.
+    """Prepare reference/candidate evidence without inventing a similarity metric.
 
-    Future return: {"reference_area": str, "year": int,
-    "factors": list[str] | None, "similar_areas": list}.
-    No distance metric or similarity calculation is assumed.
+    Return: {reference_area, year, factors, limit, similar_areas: [], status:
+    methodology_unavailable, reason, reference_profile, reference_complete,
+    eligible_area_count}. The reference itself is excluded from candidates;
+    incomplete profiles cannot qualify.
     """
     validate_non_empty_string(area, "area")
     validate_year(year)
     validate_factors(factors)
     validate_limit(limit)
-    raise NotImplementedError(
-        "find_similar_areas requires database integration and DS similarity logic."
-    )
+    return DataService().similar(area, year, factors, limit)
 
 
 def get_data_metadata(query_type: str | None = None) -> dict:
-    """Retrieve verified years, factors, scope, SA2 areas and data availability.
+    """Read verified timeline, factor, geographic and preference configuration.
 
-    Future return: {"available_years": list[int], "available_factors": list[str],
-    "geographic_scope": ..., "areas": list}. query_type optionally narrows the
-    request; query categories and availability details await integration.
+    Return all metadata or the selected section: available_years/timeline,
+    available_factors/factor_definitions/factor_aliases, geographic_scope,
+    areas, data_availability, preference_config. No row counts or default
+    choices are fabricated. Active climate without options remains visible in
+    metadata; has_options distinguishes it from usable preference controls.
     """
     if query_type is not None:
         validate_non_empty_string(query_type, "query_type")
-    raise NotImplementedError(
-        "get_data_metadata requires verified project metadata and data-availability integration."
-    )
+        if query_type not in METADATA_QUERIES:
+            raise ValueError(f"query_type must be one of {', '.join(sorted(METADATA_QUERIES))}.")
+    return DataService().metadata(query_type)
 
 
 def select_area(area: str | None = None, sa2_code: str | None = None) -> dict:
@@ -201,7 +211,7 @@ def set_active_factors(factors: list[str]) -> dict:
     validate_factors(factors)
     return {
         "type": "ui_action", "action": "set_active_factors",
-        "parameters": {"factors": list(factors)},
+        "parameters": {"factors": [canonical(factor) for factor in factors]},
     }
 
 
@@ -217,7 +227,7 @@ def show_top_areas(year: int, factor: str | None = None, limit: int = 5) -> dict
     validate_limit(limit)
     return {
         "type": "ui_action", "action": "show_top_areas",
-        "parameters": {"year": year, "factor": factor, "limit": limit},
+        "parameters": {"year": year, "factor": canonical(factor) if factor else None, "limit": limit},
     }
 
 
@@ -227,11 +237,14 @@ def reset_view() -> dict:
 
 
 def get_ui_state() -> dict:
-    """Retrieve frontend/session state once a state provider has been agreed.
+    """Return request-scoped reported UI state and pending actions; never invent state.
 
-    Future return: {"selected_area": ..., "year": ..., "active_factors": ...,
-    "previous_recommendations": ...}. Value types await the frontend contract.
+    Return: {selected_area, sa2_code, year, active_factors, state_source,
+    previous_recommendations, pending_actions}. Unknown values are null.
+    Requires the chat service's frontend/session-state context.
     """
-    raise NotImplementedError(
-        "get_ui_state requires frontend/session-state integration; no state store is configured."
-    )
+    if __package__:
+        from .context import get_ui_state as read_state
+    else:
+        from context import get_ui_state as read_state
+    return read_state()

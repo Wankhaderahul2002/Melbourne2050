@@ -106,6 +106,13 @@ DATABASES = {
 }
 
 
+# Enable assistant database reads only on EC2 after checking the schema/permissions.
+AI_ASSISTANT_DB_ENABLED = os.getenv("AI_ASSISTANT_DB_ENABLED", "False").lower() == "true"
+
+# Existing database sessions remain the default. Local UI-only chat can use
+# django.contrib.sessions.backends.signed_cookies without accessing RDS.
+SESSION_ENGINE = os.getenv("DJANGO_SESSION_ENGINE", "django.contrib.sessions.backends.db")
+
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
@@ -200,6 +207,7 @@ LOGGING = {
 
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "core.exceptions.custom_exception_handler",
+    "DEFAULT_THROTTLE_RATES": {"ai_chat": "20/min"},
 }
 
 STATIC_URL = "static/"

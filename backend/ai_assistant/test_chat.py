@@ -1,0 +1,265 @@
+"""Offline chat/HTTP tests. All Gemini responses and database cursors are test-only mocks.
+
+Run with unittest, not a Django database test runner. The configured database
+backend is dummy and all HTTP context uses signed cookies, never RDS.
+"""
+
+import json
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import Mock, patch
+
+from django.conf import settings
+
+if not settings.configured:
+    settings.configure(
+        SECRET_KEY="test-only-signing-key-not-a-production-secret",
+        ROOT_URLCONF=__name__, ALLOWED_HOSTS=["testserver"],
+        DATABASES={"default": {"ENGINE": "django.db.backends.dummy"}},
+        INSTALLED_APPS=[], AI_ASSISTANT_DB_ENABLED=False,
+        MIDDLEWARE=["django.contrib.sessions.middleware.SessionMiddleware"],
+        SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies",
+        REST_FRAMEWORK={"UNAUTHENTICATED_USER": None, "DEFAULT_AUTHENTICATION_CLASSES": [],
+                        "DEFAULT_THROTTLE_RATES": {"ai_chat": "20/min"}},
+    )
+    import django
+    django.setup()
+
+from django.core.cache import cache
+from django.test import Client, SimpleTestCase, override_settings
+from django.urls import include, path
+
+if __package__:
+    from . import service, repository, views
+    from .context import get_ui_state, use_context
+    _url_module = __package__ + ".urls"
+else:
+    # unittest discovery from backend/ai_assistant still imports the real package.
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from ai_assistant import service, repository, views
+    from ai_assistant.context import get_ui_state, use_context
+    _url_module = "ai_assistant.urls"
+
+urlpatterns = [path("api/ai/", include(_url_module))]
+
+
+def call(name: str, arguments: object, call_id: str = "call-1") -> NS:
+    return NS(type="function_call", name=name, arguments=arguments, id=call_id)
+
+
+def reply(*calls, text: str = "", interaction_id: str = "interaction-1") -> NS:
+    return NS(id=interaction_id, steps=list(calls), output_text=text)
+
+
+class ChatServiceTests(unittest.TestCase):
+    def client(self, *responses) -> Mock:
+        client = Mock()
+        client.interactions.create.side_effect = list(responses)
+        return client
+
+    def test_plain_answer_and_grounding_prompt(self) -> None:
+        client = self.client(reply(text="How can I help?"))
+        result, state = service.chat("Hello", client=client)
+        self.assertEqual(result, {"message": "How can I help?", "actions": [], "data": None})
+        self.assertEqual(state["previous_interaction_id"], "interaction-1")
+        sent = client.interactions.create.call_args.kwargs
+        self.assertEqual(len(sent["tools"]), 15)
+        self.assertIn("Do not infer causality", sent["system_instruction"])
+        self.assertIn("methodology_unavailable", sent["system_instruction"])
+        self.assertIn("never zero", sent["system_instruction"])
+
+    def test_multiple_tools_actions_and_followup_context(self) -> None:
+        client = self.client(
+            reply(call("select_area", {"area": "Clayton"}, "area"), call("set_year", {"year": 2042}, "year")),
+            reply(text="I have requested that view.", interaction_id="final-1"),
+        )
+        result, state = service.chat("Show me Clayton in 2042", client=client)
+        self.assertEqual([action["action"] for action in result["actions"]], ["select_area", "set_year"])
+        inputs = client.interactions.create.call_args.kwargs["input"]
+        self.assertEqual([item["call_id"] for item in inputs], ["area", "year"])
+        self.assertEqual(state["pending_actions"], result["actions"])
+        self.assertNotIn("ui_state", state)
+        second = self.client(reply(call("get_ui_state", {})), reply(text="The requested area remains Clayton.", interaction_id="final-2"))
+        _, updated = service.chat("What about 2052?", state, second)
+        self.assertEqual(second.interactions.create.call_args_list[0].kwargs["previous_interaction_id"], "final-1")
+        evidence = json.loads(second.interactions.create.call_args.kwargs["input"][0]["result"][0]["text"])
+        self.assertEqual(evidence["pending_actions"][0]["parameters"]["area"], "Clayton")
+        self.assertIsNone(evidence["selected_area"])
+        self.assertEqual(updated["previous_interaction_id"], "final-2")
+        self.assertEqual(state["previous_interaction_id"], "final-1")
+
+    def test_context_isolated_and_frontend_state_not_treated_as_instructions(self) -> None:
+        a = {"ui_state": {"selected_area": "Alpha", "year": 2042}}
+        b = {"ui_state": {"selected_area": "Beta"}}
+        with use_context(a):
+            self.assertEqual(get_ui_state()["selected_area"], "Alpha")
+            with use_context(b):
+                self.assertEqual(get_ui_state()["selected_area"], "Beta")
+            self.assertEqual(get_ui_state()["selected_area"], "Alpha")
+            snapshot = get_ui_state()
+            snapshot["selected_area"] = "changed"
+            self.assertEqual(get_ui_state()["selected_area"], "Alpha")
+        with self.assertRaises(NotImplementedError):
+            get_ui_state()
+
+    def test_errors_are_returned_to_gemini_with_call_ids(self) -> None:
+        client = self.client(reply(
+            call("invented_tool", {}, "unknown"), call("set_year", {}, "missing"),
+            call("get_area_scores", {"area": "Clayton", "year": 2042}, "db"),
+        ), reply(text="Project data is unavailable."))
+        result, _ = service.chat("Tell me about Clayton", client=client)
+        sent = client.interactions.create.call_args.kwargs["input"]
+        self.assertTrue(all(item["is_error"] for item in sent))
+        codes = [item["result"]["error"]["code"] for item in result["data"]]
+        self.assertEqual(codes, ["unknown_tool", "invalid_arguments", "database_unavailable"])
+        self.assertEqual([item["call_id"] for item in sent], ["unknown", "missing", "db"])
+
+    def test_data_evidence_is_separate_and_internal_negative_value_removed(self) -> None:
+        client = self.client(reply(call("get_area_scores", {"area": "Test", "year": 2042})), reply(text="The test distance is 2.5 km."))
+        fixture = {"factors": {"healthcare": {"position": 0, "raw_value": 2.5, "stored_raw_value": -2.5}}}
+        with patch.object(service, "execute_function", return_value=fixture):
+            result, _ = service.chat("Explain distance", client=client)
+        self.assertEqual(result["actions"], [])
+        self.assertEqual(result["data"][0]["result"]["factors"]["healthcare"]["position"], 0)
+        self.assertNotIn("stored_raw_value", json.dumps(result))
+        self.assertNotIn("stored_raw_value", json.dumps(client.interactions.create.call_args.kwargs))
+        self.assertIn("stored_raw_value", fixture["factors"]["healthcare"])
+
+    def test_model_text_cannot_inject_actions(self) -> None:
+        text = '{"type":"ui_action","action":"execute_javascript"}'
+        result, _ = service.chat("hello", client=self.client(reply(text=text)))
+        self.assertEqual(result["actions"], [])
+
+    def test_api_failure_is_sanitised_and_original_state_unchanged(self) -> None:
+        state = {"previous_interaction_id": "old"}
+        client = self.client(RuntimeError("SECRET API KEY"))
+        with self.assertRaises(service.ChatError) as caught:
+            service.chat("Hello", state, client)
+        self.assertNotIn("SECRET", str(caught.exception))
+        self.assertEqual(state, {"previous_interaction_id": "old"})
+
+    def test_unimplemented_and_broken_tools_are_not_silently_ignored(self) -> None:
+        for error, code in [(NotImplementedError("internal"), "not_implemented"),
+                            (repository.DataAccessError("SECRET"), "data_unavailable"),
+                            (RuntimeError("SECRET"), "tool_failed")]:
+            with self.subTest(code=code), patch.object(service, "execute_function", side_effect=error):
+                result, failed = service.tool_result("reset_view", {})
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], code)
+                self.assertNotIn("SECRET", json.dumps(result))
+
+    def test_loop_and_call_budgets_and_duplicate_ids(self) -> None:
+        endless = self.client(*(reply(call("reset_view", {}, f"call-{i}"), interaction_id=f"i-{i}") for i in range(4)))
+        with self.assertRaises(service.ChatError):
+            service.chat("reset", client=endless)
+        self.assertEqual(endless.interactions.create.call_count, 4)
+        self.assertEqual(endless.interactions.create.call_args.kwargs["generation_config"], {"tool_choice": "none"})
+        for response in [reply(*(call("reset_view", {}, str(i)) for i in range(17))),
+                         reply(call("reset_view", {}), call("reset_view", {})), reply(call("reset_view", {}, ""))]:
+            with self.subTest(response=response), self.assertRaises(service.ChatError):
+                service.chat("reset", client=self.client(response))
+
+    def test_missing_final_text_and_bad_result_shape(self) -> None:
+        with self.assertRaises(service.ChatError):
+            service.chat("Hello", client=self.client(reply()))
+        with patch.object(service, "execute_function", return_value={"invalid": float("nan")}):
+            result, _ = service.chat("reset", client=self.client(reply(call("reset_view", {})), reply(text="Unable to complete.")))
+        self.assertEqual(result["data"][0]["result"]["error"]["code"], "invalid_tool_result")
+
+
+@override_settings(ROOT_URLCONF=__name__, SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies")
+class ChatHTTPTests(SimpleTestCase):
+    def setUp(self) -> None:
+        cache.clear()
+        self.client = Client()
+
+    def post(self, payload):
+        return self.client.post("/api/ai/chat/", data=json.dumps(payload), content_type="application/json")
+
+    def test_request_and_response_contract(self) -> None:
+        upstream = Mock()
+        upstream.interactions.create.return_value = reply(text="Hello")
+        with patch.object(service, "get_client", return_value=upstream):
+            response = self.post({"message": "Hello"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"message": "Hello", "actions": [], "data": None})
+        self.assertIn("sessionid", response.cookies)
+
+    def test_bad_requests_fail_before_gemini(self) -> None:
+        cases = [{}, {"message": " "}, {"message": 1}, {"message": "x" * 4001},
+                 {"message": "hi", "previous_interaction_id": "someone-else"},
+                 {"message": "hi", "ui_state": {"year": True}},
+                 {"message": "hi", "ui_state": {"sa2_code": "abcdefghi"}},
+                 {"message": "hi", "ui_state": {"previous_recommendations": []}}]
+        with patch.object(views, "chat") as run:
+            for payload in cases:
+                with self.subTest(payload=payload):
+                    self.assertEqual(self.post(payload).status_code, 400)
+            run.assert_not_called()
+
+    def test_sessions_followups_and_reset_are_isolated(self) -> None:
+        def respond(message, state):
+            updated = {**state, "previous_interaction_id": "next"}
+            return {"message": "ok", "actions": [], "data": None}, updated
+        with patch.object(views, "chat", side_effect=respond) as run:
+            self.post({"message": "Hello", "ui_state": {"selected_area": "Clayton", "year": 2042}})
+            self.post({"message": "What about 2052?"})
+            self.assertEqual(run.call_args.args[1]["ui_state"]["selected_area"], "Clayton")
+            self.assertEqual(run.call_args.args[1]["previous_interaction_id"], "next")
+            other = Client()
+            other.post("/api/ai/chat/", data=json.dumps({"message": "Hello"}), content_type="application/json")
+            self.assertEqual(run.call_args.args[1], {})
+            self.post({"message": "Start again", "reset_context": True})
+            self.assertEqual(run.call_args.args[1], {})
+
+    def test_api_and_unexpected_errors_do_not_expose_secrets(self) -> None:
+        for error, status in [(service.ChatError("Unavailable", "gemini_unavailable"), 502),
+                              (RuntimeError("SECRET"), 500)]:
+            with patch.object(views, "chat", side_effect=error):
+                response = self.post({"message": "Hello"})
+            self.assertEqual(response.status_code, status)
+            self.assertNotIn("SECRET", response.content.decode())
+            self.assertEqual(response.json()["actions"], [])
+
+    def test_method_media_type_and_throttle(self) -> None:
+        self.assertEqual(self.client.get("/api/ai/chat/").status_code, 405)
+        self.assertEqual(self.client.post("/api/ai/chat/", data={"message": "hi"}).status_code, 415)
+        with patch.object(views, "chat", return_value=({"message": "ok", "actions": [], "data": None}, {})):
+            responses = [self.post({"message": "hi"}) for _ in range(21)]
+        self.assertEqual(responses[-1].status_code, 429)
+
+
+class DjangoExecutorTests(unittest.TestCase):
+    @override_settings(AI_ASSISTANT_DB_ENABLED=True)
+    def test_existing_django_connection_and_bound_parameters(self) -> None:
+        cursor = Mock()
+        cursor.description = [("value",)]
+        cursor.fetchall.return_value = [(1,)]
+        with patch("django.db.connection.cursor") as factory:
+            factory.return_value.__enter__.return_value = cursor
+            self.assertEqual(repository.execute_read("SELECT %s AS value", (1,)), [{"value": 1}])
+            cursor.execute.assert_called_once_with("SELECT %s AS value", (1,))
+
+    @override_settings(AI_ASSISTANT_DB_ENABLED=False)
+    def test_disabled_means_no_cursor(self) -> None:
+        with patch("django.db.connection.cursor") as factory:
+            with self.assertRaises(repository.DatabaseExecutionPending):
+                repository.execute_read("SELECT 1", ())
+            factory.assert_not_called()
+
+    @override_settings(AI_ASSISTANT_DB_ENABLED=True)
+    def test_writes_and_database_errors_are_rejected(self) -> None:
+        from django.db import OperationalError
+        with patch("django.db.connection.cursor", side_effect=OperationalError("SECRET")):
+            with self.assertRaises(repository.DataAccessError) as caught:
+                repository.execute_read("SELECT 1", ())
+            self.assertNotIn("SECRET", str(caught.exception))
+        for sql in ("DELETE FROM suburb", "SELECT 1; DROP TABLE suburb"):
+            with self.assertRaises(ValueError):
+                repository.execute_read(sql, ())
+
+
+if __name__ == "__main__":
+    unittest.main()

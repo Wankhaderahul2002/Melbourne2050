@@ -1,0 +1,139 @@
+"""Bounded manual Gemini Interactions tool loop, independent of HTTP and sessions."""
+
+from copy import deepcopy
+import json
+import os
+from typing import Any
+
+from .context import use_context
+from .dispatcher import FUNCTION_HANDLERS, execute_function
+from .prompt import SYSTEM_PROMPT
+from .repository import DatabaseExecutionPending, DataAccessError, DataIntegrityError
+from .tools import TOOLS
+
+MAX_ROUNDS = 4
+MAX_TOOL_CALLS = 16
+MAX_RESULT_BYTES = 500_000
+
+
+class ChatError(RuntimeError):
+    """Sanitised failure that the HTTP layer can report safely."""
+
+    def __init__(self, message: str, code: str, status: int = 502) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+def get_client() -> Any:
+    """Load the existing client lazily so URL imports never require an API key."""
+    try:
+        from .gemini_client import client
+        return client
+    except (ImportError, ValueError, RuntimeError):
+        raise ChatError("The assistant is not configured yet.", "assistant_unavailable", 503) from None
+
+
+def public_evidence(value: Any) -> Any:
+    """Keep the audited storage value internal; the display value already has units."""
+    if isinstance(value, dict):
+        return {key: public_evidence(item) for key, item in value.items() if key != "stored_raw_value"}
+    if isinstance(value, list):
+        return [public_evidence(item) for item in value]
+    return value
+
+
+def tool_result(name: str, arguments: dict) -> tuple[dict, bool]:
+    """Convert expected tool failures to explicit results; dispatcher stays unchanged."""
+    if not isinstance(name, str) or name not in FUNCTION_HANDLERS:
+        return {"error": {"code": "unknown_tool", "message": "The requested tool is not supported."}}, True
+    try:
+        return public_evidence(execute_function(name, arguments)), False
+    except ValueError:
+        code, message = "invalid_arguments", "Invalid tool arguments or unknown, ambiguous or unsupported area/year/factor. Clarify the request or use metadata."
+    except DatabaseExecutionPending:
+        code, message = "database_unavailable", "Project data requires EC2/RDS integration testing and is not available here."
+    except NotImplementedError:
+        code, message = "not_implemented", "This tool's integration is not available yet."
+    except (DataAccessError, DataIntegrityError):
+        code, message = "data_unavailable", "Project data could not be retrieved reliably. Do not infer missing values."
+    except Exception:
+        code, message = "tool_failed", "The tool could not complete the request."
+    return {"error": {"code": code, "message": message}}, True
+
+
+def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[dict, dict]:
+    """Return ({message, actions, data}, updated_state) after a complete tool cycle.
+
+    State is a server-owned Django session value, never a supplied interaction ID.
+    UI actions are collected only from allowlisted functions, never from model text.
+    Errors are returned to Gemini as function results; API failures abort the turn.
+    """
+    if not isinstance(message, str) or not message.strip() or len(message) > 4000:
+        raise ValueError("message must contain 1 to 4000 characters.")
+    state = deepcopy(state or {})
+    client = client if client is not None else get_client()
+    actions, data = [], []
+    previous_id = state.get("previous_interaction_id")
+    next_input: str | list = message.strip()
+    call_ids = set()
+    with use_context(state):
+        for round_index in range(MAX_ROUNDS):
+            kwargs = {
+                "model": os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+                "input": next_input, "tools": TOOLS, "store": True,
+                "system_instruction": SYSTEM_PROMPT, "timeout": 30,
+            }
+            if previous_id:
+                kwargs["previous_interaction_id"] = previous_id
+            if round_index == MAX_ROUNDS - 1:
+                kwargs["generation_config"] = {"tool_choice": "none"}
+            try:
+                response = client.interactions.create(**kwargs)
+            except Exception:
+                raise ChatError("The assistant service is temporarily unavailable. Please try again.", "gemini_unavailable") from None
+            previous_id = getattr(response, "id", None)
+            if not isinstance(previous_id, str) or not previous_id:
+                raise ChatError("The assistant returned an incomplete response.", "invalid_model_response")
+            calls = [step for step in (getattr(response, "steps", None) or []) if getattr(step, "type", None) == "function_call"]
+            if not calls:
+                text = getattr(response, "output_text", None)
+                if not isinstance(text, str) or not text.strip():
+                    raise ChatError("The assistant returned no explanation.", "empty_model_response")
+                state["previous_interaction_id"] = previous_id
+                return {"message": text.strip(), "actions": actions, "data": data or None}, state
+            if round_index == MAX_ROUNDS - 1 or len(call_ids) + len(calls) > MAX_TOOL_CALLS:
+                raise ChatError("The assistant needed too many tool steps. Please narrow the request.", "tool_limit")
+            next_input = []
+            for call in calls:
+                call_id = getattr(call, "id", None)
+                name = getattr(call, "name", None)
+                if not isinstance(call_id, str) or not call_id or call_id in call_ids or not isinstance(name, str):
+                    raise ChatError("The assistant returned an invalid tool request.", "invalid_tool_call")
+                call_ids.add(call_id)
+                result, is_error = tool_result(name, getattr(call, "arguments", None))
+                try:
+                    if not isinstance(result, dict):
+                        raise ValueError("Invalid tool result shape.")
+                    encoded = json.dumps(result, allow_nan=False)
+                except (TypeError, ValueError):
+                    result = {"error": {"code": "invalid_tool_result", "message": "The tool returned unusable data."}}
+                    encoded, is_error = json.dumps(result), True
+                if len(encoded.encode("utf-8")) > MAX_RESULT_BYTES:
+                    result = {"error": {"code": "result_too_large", "message": "Narrow the request to fewer areas or factors."}}
+                    encoded, is_error = json.dumps(result), True
+                next_input.append({"type": "function_result", "name": name, "call_id": call_id,
+                                   "is_error": is_error, "result": [{"type": "text", "text": encoded}]})
+                if not is_error and result.get("type") == "ui_action":
+                    actions.append(result)
+                    state["pending_actions"] = (state.get("pending_actions", []) + [result])[-16:]
+                else:
+                    data.append({"function": name, "result": result})
+                if name == "recommend_areas" and not is_error and result.get("status") != "methodology_unavailable":
+                    # Keep enough trusted identity/evidence for follow-ups without
+                    # filling signed local-development session cookies with profiles.
+                    state["previous_recommendations"] = [
+                        {key: row[key] for key in ("area", "sa2_code", "score", "match_score") if key in row}
+                        for row in result.get("recommendations", [])[:5]
+                    ]
+    raise ChatError("The assistant could not finish the request.", "tool_limit")

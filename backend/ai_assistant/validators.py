@@ -3,9 +3,9 @@
 import math
 
 if __package__:
-    from .constants import SUPPORTED_FACTORS
+    from .constants import FACTOR_ALIASES, MAX_YEAR, MIN_YEAR, SUPPORTED_FACTORS
 else:
-    from constants import SUPPORTED_FACTORS
+    from constants import FACTOR_ALIASES, MAX_YEAR, MIN_YEAR, SUPPORTED_FACTORS
 
 
 def validate_non_empty_string(value: str, name: str) -> None:
@@ -15,15 +15,17 @@ def validate_non_empty_string(value: str, name: str) -> None:
 
 
 def validate_year(year: int, name: str = "year") -> None:
-    """Require an integer; supported data years remain an integration concern."""
+    """Require an integer in the documented range; repository checks actual coverage."""
     if type(year) is not int:
         raise ValueError(f"{name} must be an integer.")
+    if not MIN_YEAR <= year <= MAX_YEAR:
+        raise ValueError(f"{name} must be between {MIN_YEAR} and {MAX_YEAR}.")
 
 
 def validate_factor(factor: str | None) -> None:
     """Allow None for overall livability, otherwise require a canonical factor."""
     if factor is not None and (
-        not isinstance(factor, str) or factor not in SUPPORTED_FACTORS
+        not isinstance(factor, str) or factor not in SUPPORTED_FACTORS | FACTOR_ALIASES.keys()
     ):
         raise ValueError(f"factor must be one of {', '.join(sorted(SUPPORTED_FACTORS))}.")
 
@@ -37,6 +39,8 @@ def validate_factors(factors: list[str] | None) -> None:
     for factor in factors:
         validate_non_empty_string(factor, "factor")
         validate_factor(factor)
+    if len({FACTOR_ALIASES.get(f, f) for f in factors}) != len(factors):
+        raise ValueError("factors must not contain duplicate names or aliases.")
 
 
 def validate_limit(limit: int) -> None:
@@ -63,6 +67,7 @@ def validate_weights(weights: dict[str, float]) -> None:
         validate_number(weight, f"weight for {factor}")
         if weight < 0:
             raise ValueError(f"weight for {factor} must be non-negative.")
+    validate_factors(list(weights))
 
 
 def validate_constraints(constraints: dict) -> None:
@@ -76,5 +81,8 @@ def validate_constraints(constraints: dict) -> None:
             raise ValueError(f"constraints for {factor} must contain min and/or max.")
         for bound, value in bounds.items():
             validate_number(value, f"{factor}.{bound}")
+            if not 0 <= value <= 100:
+                raise ValueError("Position constraints must be between 0 and 100.")
         if "min" in bounds and "max" in bounds and bounds["min"] > bounds["max"]:
             raise ValueError(f"minimum for {factor} must not exceed maximum.")
+    validate_factors(list(constraints))

@@ -2,7 +2,9 @@
 
 import inspect
 import json
+import sqlite3
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
 if __package__:
@@ -11,16 +13,20 @@ if __package__:
     from .dispatcher import FUNCTION_HANDLERS, execute_function
     from .tools import TOOLS
     from .validators import validate_weights
+    from .data_service import DataService, area_scores_from_view
+    from .repository import DataAccessError, DataIntegrityError, DatabaseExecutionPending, Repository
 else:
     import functions as f
     from constants import SUPPORTED_FACTORS
     from dispatcher import FUNCTION_HANDLERS, execute_function
     from tools import TOOLS
     from validators import validate_weights
+    from data_service import DataService, area_scores_from_view
+    from repository import DataAccessError, DataIntegrityError, DatabaseExecutionPending, Repository
 
 
 class FrameworkTests(unittest.TestCase):
-    def test_data_interfaces_are_explicitly_unimplemented(self) -> None:
+    def test_only_database_execution_remains_disabled_for_data_tools(self) -> None:
         calls = {
             "get_area_scores": {"area": "Clayton", "year": 2042},
             "compare_areas": {"areas": ["Clayton", "Box Hill"], "year": 2042},
@@ -31,11 +37,20 @@ class FrameworkTests(unittest.TestCase):
             "recommend_areas": {"year": 2042, "weights": {"housing": 2.5}},
             "find_similar_areas": {"area": "Clayton", "year": 2042},
             "get_data_metadata": {},
-            "get_ui_state": {},
         }
         for name, arguments in calls.items():
-            with self.subTest(name=name), self.assertRaisesRegex(NotImplementedError, name):
+            with self.subTest(name=name), self.assertRaisesRegex(DatabaseExecutionPending, "execution is disabled"):
                 execute_function(name, arguments)
+
+    def test_frontend_state_has_no_database_backed_invention(self) -> None:
+        with self.assertRaisesRegex(NotImplementedError, "frontend/session-state"):
+            f.get_ui_state()
+
+    def test_disabled_execution_does_not_attempt_network_access(self) -> None:
+        with patch("socket.create_connection") as connect:
+            with self.assertRaises(DatabaseExecutionPending):
+                Repository().years()
+            connect.assert_not_called()
 
     def test_invalid_inputs_fail_before_integration(self) -> None:
         cases = [
@@ -153,12 +168,355 @@ class FrameworkTests(unittest.TestCase):
         json.dumps(TOOLS, allow_nan=False)
 
     def test_all_canonical_factors_are_accepted(self) -> None:
-        self.assertEqual(len(SUPPORTED_FACTORS), 6)
+        self.assertEqual(len(SUPPORTED_FACTORS), 8)
         for factor in SUPPORTED_FACTORS:
             with self.subTest(factor=factor):
                 self.assertEqual(f.show_top_areas(2042, factor)["parameters"]["factor"], factor)
                 with self.assertRaises(NotImplementedError):
                     f.get_area_timeseries("Clayton", factor)
+
+
+class QueryIntegrationTests(unittest.TestCase):
+    """Execute the SELECT plans against synthetic in-memory relational fixtures.
+
+    SQLite is used only as a test executor for the common SQL subset. Production
+    SQL retains MySQL %s placeholders; these tests never import Django or Gemini.
+    Fixtures are not Melbourne project data or a production fallback.
+    """
+
+    def setUp(self) -> None:
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            CREATE TABLE timeline_year(year INTEGER, is_projection INTEGER, display_order INTEGER);
+            CREATE TABLE region(region_id INTEGER, code TEXT, name TEXT);
+            CREATE TABLE suburb(suburb_id INTEGER, sa2_code TEXT, name TEXT, short_name TEXT, lga_name TEXT, region_id INTEGER);
+            CREATE TABLE factor(factor_id INTEGER, code TEXT, label TEXT, description TEXT, is_active INTEGER, display_order INTEGER);
+            CREATE TABLE position_method(factor_id INTEGER, metric_code TEXT, unit TEXT, position_meaning TEXT, baseline_mode TEXT, baseline_year INTEGER, rationale TEXT);
+            CREATE TABLE factor_option(option_id INTEGER, factor_id INTEGER, code TEXT, label TEXT, target_position NUMERIC, match_type TEXT, display_order INTEGER);
+            CREATE TABLE suburb_position(suburb_id INTEGER, factor_id INTEGER, year INTEGER, position NUMERIC, raw_value NUMERIC, availability TEXT, quality_flag TEXT, is_extrapolated INTEGER);
+            CREATE TABLE preference_set(preference_set_id INTEGER, label TEXT, is_default INTEGER);
+            CREATE TABLE preference_weight(preference_set_id INTEGER, factor_id INTEGER, weight_value INTEGER, user_value NUMERIC, option_id INTEGER);
+        """)
+        self.db.executemany("INSERT INTO timeline_year VALUES (?, ?, ?)", [(2026, 0, 1), (2027, 0, 2), (2042, 1, 3)])
+        self.db.execute("INSERT INTO region VALUES (1, 'INNER', 'Inner')")
+        self.db.executemany("INSERT INTO suburb VALUES (?, ?, ?, ?, NULL, 1)", [
+            (1, "100000001", "Alpha - East", "Alpha"),
+            (2, "100000002", "Alpha - West", "Alpha"),
+            (3, "100000003", "Beta", "Beta"),
+            (4, "100000004", "Sparse", "Sparse"),
+        ])
+        self.factor_ids = {}
+        for i, code in enumerate(sorted(SUPPORTED_FACTORS), 1):
+            self.factor_ids[code] = i
+            self.db.execute("INSERT INTO factor VALUES (?, ?, ?, ?, 1, ?)", (i, code, code.title(), "Test factor", i))
+            self.db.execute("INSERT INTO position_method VALUES (?, ?, ?, ?, ?, ?, ?)", (
+                i, code.upper() + "_TEST", "km" if code in ("healthcare", "environment") else "test-unit",
+                "Test high end of neutral axis", "per_year" if code == "housing" else "frozen",
+                None if code == "housing" else 2026, "Test-only method rationale",
+            ))
+            if code == "climate":
+                continue
+            self.db.execute("INSERT INTO factor_option VALUES (?, ?, 'TEST_OPTION', 'Test option', ?, ?, 1)",
+                            (i, i, None if code == "housing" else 100, "at_most" if code == "housing" else "closest"))
+            for year in (2026, 2027, 2042):
+                for area in (1, 2, 3, 4):
+                    position = 50
+                    raw = 123
+                    if code == "housing":
+                        position = {1: {2026: 0, 2027: 10, 2042: 60}[year], 2: 80, 3: 40, 4: None}[area]
+                        raw = 500
+                    elif code == "healthcare":
+                        position = {1: 80, 2: 0, 3: 90, 4: 99}[area]
+                        raw = -2.5
+                    elif code == "environment":
+                        raw = -1.25
+                    self.db.execute("INSERT INTO suburb_position VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
+                        area, i, year, position, raw,
+                        "insufficient_data" if position is None else "available",
+                        "modelled" if year == 2042 else ("estimated" if area == 3 else "ok"), year == 2042,
+                    ))
+        self.db.execute("INSERT INTO preference_set VALUES (1, 'Test default', 1)")
+        self.db.execute("INSERT INTO preference_weight VALUES (1, ?, 3, 600, ?)",
+                        (self.factor_ids["housing"], self.factor_ids["housing"]))
+        # TEST ONLY: emulate the verified view columns from synthetic rows.
+        columns = ", ".join(
+            f"MAX(CASE WHEN f.code = '{code}' THEN p.position END) AS {code}_pos"
+            for code in ("population", "housing", "environment", "green_space", "education", "healthcare", "transport")
+        )
+        self.db.execute("""
+            CREATE VIEW v_suburb_positions AS
+            SELECT s.suburb_id, s.sa2_code, s.name AS suburb_name, s.short_name,
+                   s.lga_name, r.name AS region, -37.9 AS centroid_lat, 145.1 AS centroid_lon,
+                   p.year, """ + columns + """,
+                   MAX(CASE WHEN f.code='housing' THEN p.raw_value END) AS housing_rent,
+                   SUM(CASE WHEN p.position IS NOT NULL THEN 1 ELSE 0 END) AS factors_available,
+                   GROUP_CONCAT(CASE WHEN p.position IS NULL THEN f.code END) AS factors_missing,
+                   MAX(p.is_extrapolated) AS any_extrapolated,
+                   MAX(CASE WHEN p.quality_flag='estimated' THEN 1 ELSE 0 END) AS any_estimated
+            FROM suburb s JOIN region r ON r.region_id=s.region_id
+            JOIN suburb_position p ON p.suburb_id=s.suburb_id
+            JOIN factor f ON f.factor_id=p.factor_id
+            GROUP BY s.suburb_id, p.year
+        """)
+        self.executed = []
+        self.repository = Repository(self.executor)
+        patcher = patch.object(f, "DataService", side_effect=lambda: DataService(self.repository))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        view_patcher = patch.object(f, "area_scores_from_view", side_effect=lambda area, year: area_scores_from_view(area, year, self.repository))
+        view_patcher.start()
+        self.addCleanup(view_patcher.stop)
+
+    def executor(self, sql: str, parameters: tuple) -> list[dict]:
+        self.assertTrue(sql.lstrip().upper().startswith("SELECT"))
+        self.assertEqual(sql.count("%s"), len(parameters))
+        self.executed.append((sql, parameters))
+        return [dict(row) for row in self.db.execute(sql.replace("%s", "?"), parameters).fetchall()]
+
+    def test_area_profile_uses_verified_view_not_legacy_scores(self) -> None:
+        result = f.get_area_scores("alpha - east", 2026)
+        self.assertEqual(result["sa2_code"], "100000001")
+        self.assertIsNone(result["overall_score"])
+        self.assertEqual(result["value_semantics"], "neutral_position")
+        self.assertEqual(result["factors"]["housing"], {"position": 0, "raw_value": 500})
+        self.assertEqual(result["factors"]["healthcare"], {"position": 80})
+        self.assertEqual(len(result["factors"]), 7)
+        self.assertFalse(result["data_quality"]["any_extrapolated"])
+        self.assertEqual(result["location"]["centroid_lat"], -37.9)
+        sql = " ".join(query for query, _ in self.executed)
+        self.assertIn("v_suburb_positions", sql)
+        self.assertNotIn("suburb_factor_score", sql)
+        self.assertNotIn("v_suburb_scores", sql)
+        self.assertNotIn("JOIN factor", sql)
+        json.dumps(result, allow_nan=False)
+
+    def test_ambiguous_unknown_and_exact_area_resolution(self) -> None:
+        for area in ("Alpha", "Unknown", "Alpha' OR 1=1 --"):
+            with self.subTest(area=area), self.assertRaises(ValueError):
+                f.get_area_scores(area, 2026)
+        self.assertEqual(f.get_area_scores("100000001", 2026)["area"], "Alpha - East")
+        self.assertEqual(f.get_area_scores(" Beta ", 2026)["area"], "Beta")
+
+    def test_view_resolution_prefers_full_name_over_another_short_name(self) -> None:
+        self.db.execute("UPDATE suburb SET short_name='Beta' WHERE suburb_id=1")
+        self.assertEqual(f.get_area_scores("Beta", 2042)["sa2_code"], "100000003")
+        self.assertEqual(f.get_area_scores(" beta ", 2042)["sa2_code"], "100000003")
+
+    def test_view_resolution_supports_unique_short_name(self) -> None:
+        self.db.execute("UPDATE suburb SET name='Beta - South' WHERE suburb_id=3")
+        self.assertEqual(f.get_area_scores("Beta", 2042)["area"], "Beta - South")
+
+    def test_view_preserves_nulls_rent_and_quality_summaries(self) -> None:
+        result = f.get_area_scores("Sparse", 2042)
+        self.assertIsNone(result["factors"]["housing"]["position"])
+        self.assertEqual(result["factors"]["housing"]["raw_value"], 500)
+        self.assertEqual(result["data_quality"]["factors_available"], 6)
+        self.assertEqual(result["data_quality"]["factors_missing"], "housing")
+        self.assertTrue(result["data_quality"]["any_extrapolated"])
+        self.assertTrue(f.get_area_scores("Beta", 2026)["data_quality"]["any_estimated"])
+        self.assertFalse(result["data_quality"]["any_estimated"])
+
+    def test_view_known_area_with_missing_year_has_clear_error(self) -> None:
+        self.db.execute("DELETE FROM suburb_position WHERE suburb_id=3 AND year=2042")
+        with self.assertRaisesRegex(ValueError, "No iteration 3 data"):
+            f.get_area_scores("Beta", 2042)
+
+    def test_view_queries_bind_names_codes_and_years(self) -> None:
+        payload = "Beta' OR 1=1 --"
+        self.assertEqual(self.repository.area_position_candidates(payload), [])
+        sql, parameters = self.executed[-1]
+        self.assertNotIn(payload, sql)
+        self.assertEqual(parameters, (payload, payload, payload))
+        self.repository.area_position("100000003", 2042)
+        sql, parameters = self.executed[-1]
+        self.assertNotIn("100000003", sql)
+        self.assertEqual(parameters, ("100000003", 2042))
+
+    def test_view_duplicate_or_wrong_scope_rows_are_rejected(self) -> None:
+        rows = self.repository.area_position("100000003", 2042)
+        for returned in (rows + rows, [{**rows[0], "year": 2026}], [{**rows[0], "suburb_id": 999}]):
+            with self.subTest(returned=returned), patch.object(self.repository, "area_position", return_value=returned):
+                with self.assertRaises(DataIntegrityError):
+                    f.get_area_scores("Beta", 2042)
+
+    def test_view_decimal_positions_and_null_rent_are_json_safe(self) -> None:
+        row = self.repository.area_position("100000003", 2042)[0]
+        row.update(housing_pos=Decimal("0.00"), housing_rent=None,
+                   centroid_lat=Decimal("-37.900000"), centroid_lon=None)
+        with patch.object(self.repository, "area_position", return_value=[row]):
+            result = f.get_area_scores("Beta", 2042)
+        self.assertEqual(result["factors"]["housing"], {"position": 0, "raw_value": None})
+        self.assertIsNone(result["location"]["centroid_lon"])
+        json.dumps(result, allow_nan=False)
+
+    def test_actual_timeline_and_active_factors_are_validated(self) -> None:
+        for year in (2025, 2053, 2032):
+            with self.subTest(year=year), self.assertRaises(ValueError):
+                f.get_area_scores("Beta", year)
+        self.db.execute("UPDATE factor SET is_active=0 WHERE code='healthcare'")
+        with self.assertRaisesRegex(ValueError, "not active"):
+            f.get_top_areas(2026, "healthcare")
+        with self.assertRaisesRegex(ValueError, "not active"):
+            f.get_change_rankings(2026, 2042, "healthcare")
+
+    def test_comparison_alias_and_duplicate_resolution(self) -> None:
+        result = f.compare_areas(["100000001", "Beta"], 2026, ["schools"])
+        self.assertEqual(result["factors_used"], ["education"])
+        self.assertEqual(len(result["areas"]), 2)
+        with self.assertRaises(ValueError):
+            f.compare_areas(["100000001", "Alpha - East"], 2026)
+        with self.assertRaises(ValueError):
+            f.compare_areas(["Beta", "Sparse"], 2026, ["schools", "education"])
+
+    def test_timeseries_preserves_missing_rows_and_projection_flags(self) -> None:
+        self.db.execute("DELETE FROM suburb_position WHERE suburb_id=1 AND factor_id=? AND year=2027",
+                        (self.factor_ids["housing"],))
+        result = f.get_area_timeseries("Alpha - East", "housing")
+        self.assertEqual([row["year"] for row in result["series"]], [2026, 2027, 2042])
+        self.assertEqual(result["series"][0]["position"], 0)
+        self.assertEqual(result["series"][1]["availability"], "not_recorded")
+        self.assertIsNone(result["series"][1]["position"])
+        self.assertIsNone(result["series"][1]["is_extrapolated"])
+        self.assertTrue(result["series"][2]["is_extrapolated"])
+        self.assertTrue(result["series"][2]["is_projection"])
+        self.assertEqual(result["series"][2]["quality_flag"], "modelled")
+        overall = f.get_area_timeseries("Beta")
+        self.assertTrue(all(row["score"] is None for row in overall["series"]))
+
+    def test_search_inclusive_bounds_excludes_all_missing_selected_factors(self) -> None:
+        result = f.search_areas(2026, {"housing": {"min": 0, "max": 40}}, ["housing", "healthcare"])
+        self.assertEqual([row["area"] for row in result["matches"]], ["Alpha - East", "Beta"])
+        self.assertEqual(result["excluded_incomplete_count"], 1)
+        result = f.search_areas(2026, {"healthcare": {"min": 90}}, ["housing"])
+        self.assertEqual([row["area"] for row in result["matches"]], ["Beta"])
+        self.assertEqual(f.search_areas(2026, {"housing": {"min": 99}}, ["housing"])["matches"], [])
+
+    def test_top_is_explicitly_neutral_and_has_stable_ties(self) -> None:
+        self.db.execute("UPDATE suburb_position SET position=80 WHERE suburb_id=3 AND factor_id=? AND year=2026",
+                        (self.factor_ids["housing"],))
+        result = f.get_top_areas(2026, "housing", 2)
+        self.assertEqual([row["sa2_code"] for row in result["areas"]], ["100000002", "100000003"])
+        self.assertFalse(result["is_preference_ranking"])
+        self.assertEqual(result["excluded_incomplete_count"], 1)
+        self.assertEqual(f.get_top_areas(2026)["status"], "methodology_unavailable")
+
+    def test_changes_require_both_endpoints_and_distinguish_semantics(self) -> None:
+        result = f.get_change_rankings(2026, 2042, "housing", direction="increase")
+        self.assertEqual(len(result["areas"]), 1)
+        self.assertEqual(result["areas"][0]["position_change"], 60)
+        self.assertEqual(result["excluded_incomplete_count"], 1)
+        self.assertEqual(f.get_change_rankings(2026, 2042, "housing")["status"], "methodology_unavailable")
+        self.assertEqual(f.get_change_rankings(2026, 2042, "housing", direction="decrease")["areas"], [])
+        with self.assertRaises(ValueError):
+            f.get_change_rankings(2042, 2026, "housing")
+
+    def test_recommendation_eligibility_excludes_missing_factors_without_formula(self) -> None:
+        weights = {"housing": 2.5, "healthcare": 1}
+        result = f.recommend_areas(2026, weights)
+        self.assertEqual(result["status"], "methodology_unavailable")
+        self.assertEqual(result["eligible_area_count"], 3)
+        self.assertEqual(result["excluded_incomplete_count"], 1)
+        self.assertEqual(result["recommendations"], [])
+        self.assertEqual(weights, {"housing": 2.5, "healthcare": 1})
+        self.assertEqual(f.recommend_areas(2026, weights, ["housing"])["eligible_area_count"], 4)
+        for kwargs in ({"weights": {}}, {"weights": {"housing": 0}},
+                       {"weights": {"housing": 1}, "excluded_factors": ["housing"]}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                f.recommend_areas(2026, **kwargs)
+
+    def test_similarity_preserves_reference_and_never_invents_distance(self) -> None:
+        result = f.find_similar_areas("Beta", 2026, ["housing"])
+        self.assertEqual(result["eligible_area_count"], 2)
+        self.assertEqual(result["similar_areas"], [])
+        self.assertEqual(result["status"], "methodology_unavailable")
+        self.assertTrue(result["reference_complete"])
+        self.assertEqual(f.find_similar_areas("Sparse", 2026, ["housing"])["eligible_area_count"], 0)
+
+    def test_metadata_uses_actual_rows_and_preserves_empty_options(self) -> None:
+        result = f.get_data_metadata()
+        self.assertEqual(result["available_years"], [2026, 2027, 2042])
+        self.assertEqual(result["geographic_scope"]["area_count"], 4)
+        self.assertIn("climate", result["available_factors"])
+        climate = next(row for row in result["factor_definitions"] if row["code"] == "climate")
+        self.assertFalse(climate["has_options"])
+        self.assertEqual(len(result["preference_config"]["options"]), 7)
+        self.assertEqual(result["preference_config"]["default_preferences"][0]["user_value"], 600)
+        self.assertNotIn("areas", f.get_data_metadata("available_years"))
+        self.assertTrue(any(row["availability"] == "insufficient_data" for row in result["data_availability"]))
+        json.dumps(result, allow_nan=False)
+        with self.assertRaises(ValueError):
+            f.get_data_metadata("unknown")
+
+    def test_parameterisation_and_empty_filters(self) -> None:
+        payload = "housing') OR 1=1 --"
+        self.assertEqual(self.repository.positions([2026], [1], [payload]), [])
+        sql, parameters = self.executed[-1]
+        self.assertNotIn(payload, sql)
+        self.assertIn(payload, parameters)
+        count = len(self.executed)
+        self.assertEqual(self.repository.positions([], [1], ["housing"]), [])
+        self.assertEqual(self.repository.positions([2026], [], ["housing"]), [])
+        self.assertEqual(len(self.executed), count)
+
+    def test_decimals_nulls_and_invalid_data(self) -> None:
+        service = DataService(self.repository)
+        config = service.factor_lookup["healthcare"]
+        row = {"position": Decimal("0"), "raw_value": Decimal("-2.5"), "availability": "available",
+               "quality_flag": "estimated", "is_extrapolated": 0}
+        detail = service.factor_value(config, row)
+        self.assertEqual(detail["position"], 0)
+        self.assertEqual(detail["raw_value"], 2.5)
+        json.dumps(detail, allow_nan=False)
+        for edits in ({"position": Decimal("NaN")}, {"position": -1}, {"position": None},
+                      {"position": "42"}, {"availability": "insufficient_data"},
+                      {"availability": "unknown"}, {"quality_flag": "invented"}, {"is_extrapolated": 2}):
+            with self.subTest(edits=edits), self.assertRaises(DataIntegrityError):
+                service.factor_value(config, {**row, **edits})
+
+    def test_duplicate_fact_rows_fail_instead_of_max_aggregation(self) -> None:
+        self.db.execute("INSERT INTO suburb_position SELECT * FROM suburb_position WHERE suburb_id=1 AND year=2026")
+        with self.assertRaisesRegex(DataIntegrityError, "Duplicate"):
+            DataService(self.repository).area_scores("Alpha - East", 2026)
+
+    def test_adapter_failures_are_sanitised_not_empty_results(self) -> None:
+        def broken(sql: str, parameters: tuple) -> list[dict]:
+            raise RuntimeError("secret database password")
+        with self.assertRaises(DataAccessError) as error:
+            Repository(broken).years()
+        self.assertNotIn("secret", str(error.exception))
+        self.assertIsNone(error.exception.__cause__)
+        self.assertTrue(error.exception.__suppress_context__)
+        for rows in (None, [(1, 2)], [{"wrong_column": 1}]):
+            with self.subTest(rows=rows), self.assertRaises(DataIntegrityError):
+                DataService(Repository(lambda sql, parameters: rows))
+
+    def test_invalid_metadata_is_not_reported_as_verified(self) -> None:
+        self.db.execute("UPDATE preference_weight SET weight_value=9")
+        with self.assertRaisesRegex(DataIntegrityError, "preference weight"):
+            f.get_data_metadata("preference_config")
+        self.db.execute("UPDATE preference_weight SET weight_value=3")
+        self.db.execute("UPDATE factor_option SET target_position=33 WHERE match_type='closest'")
+        with self.assertRaisesRegex(DataIntegrityError, "target position"):
+            f.get_data_metadata("preference_config")
+
+    def test_absent_legacy_climate_is_unavailable_not_zero(self) -> None:
+        result = f.get_area_timeseries("Beta", "climate")
+        self.assertTrue(all(row["availability"] == "not_recorded" for row in result["series"]))
+        self.assertTrue(all(row["position"] is None for row in result["series"]))
+        self.assertEqual(f.get_top_areas(2026, "climate")["areas"], [])
+
+    def test_declines_and_missing_endpoint_are_handled(self) -> None:
+        self.db.execute("UPDATE suburb_position SET position=20 WHERE suburb_id=2 AND factor_id=? AND year=2042",
+                        (self.factor_ids["housing"],))
+        result = f.get_change_rankings(2026, 2042, "housing", direction="decrease")
+        self.assertEqual(result["areas"][0]["position_change"], -60)
+        self.db.execute("DELETE FROM suburb_position WHERE suburb_id=2 AND factor_id=? AND year=2042",
+                        (self.factor_ids["housing"],))
+        result = f.get_change_rankings(2026, 2042, "housing", direction="decrease")
+        self.assertEqual(result["areas"], [])
+        self.assertEqual(result["excluded_incomplete_count"], 2)
 
 
 if __name__ == "__main__":

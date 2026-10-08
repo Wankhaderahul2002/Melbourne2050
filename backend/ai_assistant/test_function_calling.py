@@ -15,15 +15,17 @@ if __package__:
     from .prompt import SYSTEM_PROMPT
     from .tools import GET_AREA_SCORES_TOOL
     from .validators import validate_non_empty_string, validate_year
+    from .repository import DataAccessError, DataIntegrityError
 else:
     from dispatcher import FUNCTION_HANDLERS, execute_function
     from prompt import SYSTEM_PROMPT
     from tools import GET_AREA_SCORES_TOOL
     from validators import validate_non_empty_string, validate_year
+    from repository import DataAccessError, DataIntegrityError
 
 
 MODEL = "gemini-3.8-flash"
-USER_QUESTION = "Why is Clayton's livability score relatively low in 2042?"
+USER_QUESTION = "What do Clayton's factor positions in 2042 tell us?"
 # This smoke test intentionally exposes only the tool under test.
 TOOLS = [GET_AREA_SCORES_TOOL]
 
@@ -36,12 +38,15 @@ def test_get_area_scores_stub(area: str, year: int) -> dict:
     if area != "Clayton" or year != 2042:
         raise ValueError("The test fixture supports only Clayton in 2042.")
     return {
-        "area": area, "sa2_code": None, "year": year, "livability_score": 60,
+        "area": area, "sa2_code": None, "year": year, "livability_score": None,
+        "value_semantics": "neutral_position",
+        "livability_status": "methodology_unavailable",
         "factors": {
-            name: {"score": score, "indicators": {}}
+            name: {"score": None, "position": score, "indicators": {},
+                   "availability": "available", "is_extrapolated": True, "quality_flag": "modelled"}
             for name, score in {
-                "housing": 42, "climate": 65, "population": 55,
-                "green_space": 70, "healthcare": 74, "schools": 68,
+                "housing": 42, "environment": 65, "population": 55,
+                "green_space": 70, "healthcare": 74, "education": 68, "transport": 50,
             }.items()
         },
     }
@@ -89,7 +94,7 @@ def run_function_calling(client: genai.Client) -> str:
         previous_interaction_id=interaction.id,
         input=results,
         system_instruction=SYSTEM_PROMPT + "\n\n"
-        "Explain only the returned scores. This is an integration smoke test; if "
+        "Explain only the returned neutral positions. Do not interpret higher as better. This is an integration smoke test; if "
         "test-stub mode is enabled, the values are a test fixture, not project data. "
         "No underlying causes or calculation weights are provided. "
         "Do not invent explanations such as rent prices, "
@@ -150,7 +155,7 @@ def main() -> int:
         )
         return 1
 
-    except (ValueError, NotImplementedError) as exc:
+    except (ValueError, NotImplementedError, DataAccessError, DataIntegrityError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 

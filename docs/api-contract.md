@@ -875,6 +875,97 @@ Validation-error response: `400 Bad Request`
 
 ## TODOs
 
+### AI assistant database query layer (iteration 3)
+
+The assistant's Python tools use `ai_assistant.repository.Repository` and
+`ai_assistant.data_service.DataService`. This is a local function contract, not a
+new HTTP endpoint. The source is the October 5, 2026 **Melbourne 2050 — database
+reference**, together with its ER diagram.
+
+**Execution requires `AI_ASSISTANT_DB_ENABLED=true`.** The existing
+`repository.execute_read(sql, parameters)` adapter uses Django's configured
+connection and bound query parameters, returning dictionaries keyed by cursor
+column names. Otherwise it raises `DatabaseExecutionPending`. Connection failures
+raise sanitised errors, never substitute empty results.
+
+`get_area_scores` now reads the verified `v_suburb_positions` view, with
+`timeline_year` used for year validation. It resolves exact SA2 codes, then exact
+canonical names, then case-insensitive canonical names, then unique short names.
+Ambiguous names fail clearly. The fact query binds the resolved SA2 code and year;
+duplicate rows fail instead of selecting an arbitrary record.
+
+Run its read-only live test from `backend` on EC2 with the environment activated:
+
+```bash
+AI_ASSISTANT_DB_ENABLED=true python -m ai_assistant.test_get_area_scores_rds --run-on-ec2
+```
+
+The test selects a real SA2 with a 2042 view row and verifies the transformed
+response against that row. It is not run locally.
+
+Other query plans read documented columns in `timeline_year`, `suburb`, `region`,
+`factor`, `factor_option`, `position_method`, `suburb_position`, `preference_set`
+and `preference_weight`. The reference names views but does not specify their
+columns or definitions, so the repository uses explicit joins against documented
+base tables. It does not guess view fields or join iteration 2 saved results into
+iteration 3 observations. No assistant query writes data or runs migrations.
+
+Response semantics:
+
+- `get_area_scores` returns canonical identity, location, year, `overall_score: null`,
+  seven factors with nullable `position`, and `data_quality` preserving
+  `factors_available`, `factors_missing`, `any_extrapolated` and `any_estimated`.
+  Housing alone has `raw_value` from `housing_rent`. No other indicators or
+  explanation metadata are invented. `value_semantics` is `neutral_position`.
+- Zero is a valid position; nulls remain null. Other tools using base-table profiles
+  preserve a stored `insufficient_data` status.
+  A completely absent row is distinguished as `not_recorded` with null values.
+  Inconsistent availability/position values and duplicate fact rows raise
+  `DataIntegrityError`; there is no MAX aggregation to hide inconsistent facts.
+- Healthcare and environment distances are displayed as absolute values. The
+  stored negated value and the database unit remain available for provenance.
+- `compare_areas`, `get_area_timeseries` and `search_areas` operate on neutral
+  positions. Search thresholds are inclusive 0–100 position bounds, not native
+  rent budgets. Every selected or constrained factor must be available to match.
+- `get_top_areas(factor=...)` orders **highest axis positions**, explicitly not
+  best places to live. Ties use SA2 code only for stable display order.
+  `get_change_rankings` supports explicit `increase`/`decrease` directions for
+  signed position differences, excluding areas missing either endpoint. Changes
+  in per-year percentile rank must not be described as native-unit improvements.
+- Overall rankings, `improvement`/`decline` claims, recommendations and similarity
+  rankings return `status="methodology_unavailable"` with a reason and no invented
+  ranking. Recommendation and similarity candidate validation/eligibility is
+  implemented. Completing numerical ranking additionally requires the approved
+  preference-match/aggregation and similarity formulas; weights alone do not
+  specify `closest` targets or `at_most` budgets. The reference does not supply
+  these formulas. Existing iteration 2 weighted averages are not reused.
+- Input weights remain relative non-negative priorities; they are not inserted
+  into `preference_weight`. Stored default weights exposed as metadata retain
+  the documented 1–5 scale. Authored defaults are not silently applied to a user.
+- Metadata sections are `available_years`, `available_factors`, `geographic_scope`,
+  `areas`, `data_availability` and `preference_config`. Passing no section returns
+  all. Actual years and areas come from rows, not fixed counts. `climate` remains
+  visible as active metadata without options; default profiles use active factors
+  that have configured options. `schools` is an assistant alias for `education`.
+- Bad inputs/unknown or ambiguous areas raise `ValueError`. Adapter failures are
+  sanitised as `DataAccessError`, rather than exposing SQL, endpoints or credentials.
+  Database data that violates the contract raises `DataIntegrityError`.
+- UI actions remain structured requests for the frontend. `get_ui_state` still
+  awaits a frontend/session-state provider; the reference defines no UI state table.
+
+Offline validation from the repository root:
+
+```powershell
+py -3.13 -m unittest discover -s backend/ai_assistant -p test_function_framework.py -v
+```
+
+The tests use synthetic fixtures and an in-memory SQLite executor for the shared
+SELECT syntax, adapting `%s` placeholders only inside the test executor. They do
+not connect to RDS or call Gemini. These checks verify query relationships and
+transformations, not the deployed MySQL schema or live permissions.
+
+### Existing backend work
+
 - Continue replacing temporary data paths with Rui's final DS/AI implementation
   where needed.
 - Replace the temporary CSV-backed area repository with the final MySQL/database

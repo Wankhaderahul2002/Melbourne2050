@@ -1,27 +1,33 @@
 """Tool declarations for the existing google-genai Interactions API.
 
 Optional nullable arguments may be omitted to use the Python defaults.
-Declarations describe intended capabilities; data handlers still raise
-NotImplementedError until their integrations are ready.
+Queries and transformations are implemented; database execution is deliberately
+disabled. Iteration 3 positions are neutral, and unavailable methodology is explicit.
 """
 
 from copy import deepcopy
 
 if __package__:
-    from .constants import SUPPORTED_FACTORS
+    from .constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
 else:
-    from constants import SUPPORTED_FACTORS
+    from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
 
-AREA = {"type": "string", "description": "Greater Melbourne SA2 area name."}
-YEAR = {"type": "integer", "description": "Requested data/projection year; availability requires verified metadata."}
-FACTOR = {"type": "string", "enum": sorted(SUPPORTED_FACTORS)}
+AREA = {"type": "string", "description": "Full Greater Melbourne SA2 name, SA2 code, or unambiguous short name."}
+YEAR = {
+    "type": "integer", "minimum": MIN_YEAR, "maximum": MAX_YEAR,
+    "description": "Requested year; verify availability using metadata.",
+}
+FACTOR = {
+    "type": "string", "enum": sorted(SUPPORTED_FACTORS | FACTOR_ALIASES.keys()),
+    "description": "Canonical database factor; schools is an alias for education.",
+}
 OPTIONAL_FACTOR = {"anyOf": [FACTOR, {"type": "null"}], "description": "Omit or use null for overall livability."}
 FACTORS = {"type": "array", "items": FACTOR}
 OPTIONAL_FACTORS = {"anyOf": [FACTORS, {"type": "null"}], "description": "Optional factor selection."}
 LIMIT = {"type": "integer", "minimum": 1, "default": 5, "description": "Maximum number of areas to return."}
 BOUNDS = {
     "type": "object",
-    "properties": {"min": {"type": "number"}, "max": {"type": "number"}},
+    "properties": {"min": {"type": "number", "minimum": 0, "maximum": 100}, "max": {"type": "number", "minimum": 0, "maximum": 100}},
     "minProperties": 1,
     "additionalProperties": False,
 }
@@ -40,9 +46,11 @@ def _tool(name: str, description: str, properties: dict, required: list[str]) ->
 
 GET_AREA_SCORES_TOOL = _tool(
     "get_area_scores",
-    "Use when the user asks about livability or factor scores for one specific "
-    "Greater Melbourne SA2 area in a specific year. Explain only returned data; "
-    "do not invent underlying causes or missing indicators.",
+    "Retrieve one SA2 area's iteration 3 positions from v_suburb_positions for a "
+    "year. Positions are neutral axes: never call a high value better, or a low "
+    "value worse. Read data_quality for missing factors and estimated/extrapolated "
+    "flags. Only housing includes a raw value (housing_rent); no other raw "
+    "indicators or causal explanations are supplied. overall_score is null.",
     {"area": AREA, "year": YEAR}, ["area", "year"],
 )
 
@@ -50,106 +58,118 @@ TOOLS = [
     GET_AREA_SCORES_TOOL,
     _tool(
         "compare_areas",
-        "Use when the user asks to compare two or more SA2 areas in the same year, "
-        "including factor trade-offs. Compare only returned project evidence.",
+        "Use to compare two or more SA2 profiles in the same year. Report positions and "
+        "units; do not infer which area is better without explicit preferences and "
+        "methodology. Missing data must remain unavailable.",
         {"areas": {"type": "array", "items": AREA, "minItems": 2},
          "year": YEAR, "factors": OPTIONAL_FACTORS}, ["areas", "year"],
     ),
     _tool(
         "get_area_timeseries",
-        "Use when the user asks how one area's overall or factor score changes "
-        "across supported projection years, or whether its trend improves or declines.",
+        "Use for chronological factor positions and native measurements across "
+        "supported years. factor=None returns all factor evidence and unavailable "
+        "overall scores. Per-year percentile changes are relative ranks, not absolute "
+        "improvement.",
         {"area": AREA, "factor": OPTIONAL_FACTOR}, ["area"],
     ),
     _tool(
         "search_areas",
-        "Use when the user gives explicit score thresholds to find matching SA2 areas. "
-        "Pass structured factor min/max constraints; the backend performs filtering.",
+        "Use for explicit inclusive min/max thresholds on neutral 0-to-100 positions. "
+        "Do not translate a native-unit rent budget into a percentile. Areas missing "
+        "any selected or constrained factor are excluded.",
         {"year": YEAR, "constraints": {
-            "type": "object", "properties": {name: BOUNDS for name in sorted(SUPPORTED_FACTORS)},
+            "type": "object", "properties": {name: BOUNDS for name in sorted(SUPPORTED_FACTORS | FACTOR_ALIASES.keys())},
             "additionalProperties": False,
         }, "factors": OPTIONAL_FACTORS}, ["year", "constraints"],
     ),
     _tool(
         "get_top_areas",
-        "Use when the user asks for highest-scoring areas overall or for one factor "
-        "in a year. Obtain the backend ranking; never manually invent a ranking.",
+        "Use only when the user explicitly asks for the highest axis positions of a "
+        "named factor. This is descriptive descending-position order, not best places "
+        "to live. Overall best-area requests return methodology_unavailable; never "
+        "replace them with a neutral-axis ranking.",
         {"year": YEAR, "factor": OPTIONAL_FACTOR, "limit": LIMIT}, ["year"],
     ),
     _tool(
         "get_change_rankings",
-        "Use when the user asks which areas improve or decline most between two "
-        "years. The backend/DS calculates changes and ranks areas.",
+        "Use increase/decrease to rank numerical position changes for a named factor "
+        "between two years. Do not reinterpret improvement/decline as axis movement: "
+        "those requests return methodology_unavailable without preferences. Do not call "
+        "percentile changes native-unit changes.",
         {"start_year": YEAR, "end_year": YEAR, "factor": OPTIONAL_FACTOR,
          "limit": LIMIT, "direction": {
-             "type": "string", "enum": ["improvement", "decline"], "default": "improvement",
+             "type": "string", "enum": ["improvement", "decline", "increase", "decrease"], "default": "improvement",
          }}, ["start_year", "end_year"],
     ),
     _tool(
         "recommend_areas",
-        "Use when the user asks where to live or describes personal priorities. "
-        "Interpret preferences into non-negative relative factor weights and explicit "
-        "exclusions. Backend/DS must perform numerical ranking; Gemini must not "
-        "calculate, normalise or invent recommendations. Explain returned evidence only.",
+        "Use for personal priorities, interpreted as relative non-negative weights. The "
+        "tool validates eligibility but currently returns methodology_unavailable "
+        "because target choices and the approved preference-match formula are absent. "
+        "Never calculate or invent a ranking yourself; report the tool's reason.",
         {"year": YEAR, "weights": {
             "type": "object", "properties": {
-                name: {"type": "number", "minimum": 0} for name in sorted(SUPPORTED_FACTORS)
+                name: {"type": "number", "minimum": 0} for name in sorted(SUPPORTED_FACTORS | FACTOR_ALIASES.keys())
             }, "additionalProperties": False,
         }, "excluded_factors": OPTIONAL_FACTORS, "limit": LIMIT}, ["year", "weights"],
     ),
     _tool(
         "find_similar_areas",
-        "Use when the user likes an area and wants alternatives with similar "
-        "livability/factor profiles. Similarity must come from the backend/DS method.",
+        "Use to prepare an area's profile and candidate eligibility for alternatives. "
+        "The supplied reference has no similarity formula, so this returns "
+        "methodology_unavailable. Do not substitute an invented distance metric or rank "
+        "areas yourself.",
         {"area": AREA, "year": YEAR, "factors": OPTIONAL_FACTORS, "limit": LIMIT},
         ["area", "year"],
     ),
     _tool(
         "get_data_metadata",
-        "Use to verify available years, factors, supported SA2 areas, geographic "
-        "coverage or data availability. Do not infer availability from tool schemas.",
-        {"query_type": {"anyOf": [{"type": "string"}, {"type": "null"}],
-                        "description": "Optional metadata topic; omit for all metadata."}}, [],
+        "Use to verify actual timeline years, factor configuration, scope, supported "
+        "SA2 names/codes, availability or preference options. climate may be active but "
+        "have no options; schools maps to education. Metadata is not proof that every "
+        "factor has data in every year.",
+        {"query_type": {"anyOf": [{"type": "string", "enum": sorted(METADATA_QUERIES)}, {"type": "null"}],
+                        "description": "Metadata section: " + ", ".join(sorted(METADATA_QUERIES)) + ". Omit for all metadata."}}, [],
     ),
     _tool(
         "select_area",
-        "Use when the user asks to show, open, navigate to or select an SA2 area "
-        "on the interface. Supply at least one of area or sa2_code. Returns a UI "
-        "action request only; frontend execution is separate.",
+        "Use when the user asks to show, open, navigate to or select an SA2 area on the "
+        "interface. Supply at least one of area or sa2_code. Returns a UI action "
+        "request only; frontend execution is separate.",
         {"area": {"anyOf": [AREA, {"type": "null"}]},
          "sa2_code": {"anyOf": [{"type": "string"}, {"type": "null"}],
                       "description": "SA2 code as a string, if known."}}, [],
     ),
     _tool(
         "set_year",
-        "Use when the user asks to change the displayed projection year. Returns "
-        "a UI action request; it does not retrieve scores or prove data availability.",
+        "Use when the user asks to change the displayed projection year. Returns a UI "
+        "action request; it does not retrieve scores or prove data availability.",
         {"year": YEAR}, ["year"],
     ),
     _tool(
         "set_active_factors",
-        "Use when the user asks to show, hide or restrict displayed factors. Pass "
-        "the complete desired factor list; an empty list clears it. For relative "
-        "changes such as hiding one factor, get_ui_state provides the existing list. "
-        "Returns a UI action request only.",
+        "Use when the user asks to show, hide or restrict displayed factors. Pass the "
+        "complete desired factor list; an empty list clears it. For relative changes "
+        "such as hiding one factor, get_ui_state provides the existing list. Returns a "
+        "UI action request only.",
         {"factors": FACTORS}, ["factors"],
     ),
     _tool(
         "show_top_areas",
         "Use when the user asks the interface to display top areas. Pair with "
-        "get_top_areas to obtain the actual ranking. This returns only a display "
-        "action request and does not calculate rankings or execute frontend code.",
+        "get_top_areas to obtain the actual ranking. This returns only a display action "
+        "request and does not calculate rankings or execute frontend code.",
         {"year": YEAR, "factor": OPTIONAL_FACTOR, "limit": LIMIT}, ["year"],
     ),
     _tool(
         "reset_view",
-        "Use when the user asks to reset the interface or return to its default "
-        "view. Returns a UI action request; frontend execution is separate.", {}, [],
+        "Use when the user asks to reset the interface or return to its default view. "
+        "Returns a UI action request; frontend execution is separate.", {}, [],
     ),
     _tool(
         "get_ui_state",
         "Use when resolving references such as this area or the second recommendation, "
-        "or when current selection, year or active factors are needed. State must "
-        "come from frontend/session integration; never invent it.", {}, [],
+        "or when current selection, year or active factors are needed. State must come "
+        "from frontend/session integration; never invent it.", {}, [],
     ),
 ]
