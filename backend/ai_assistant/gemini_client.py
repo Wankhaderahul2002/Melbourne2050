@@ -4,7 +4,6 @@ from dotenv import load_dotenv
 from google import genai
 
 
-# Load environment variables from .env
 load_dotenv()
 
 api_key = os.getenv("GEMINI_API_KEY")
@@ -15,4 +14,8 @@ if not api_key:
         "Please add it to the backend .env file."
     )
 
-client = genai.Client(api_key=api_key)
+gemini_client = genai.Client(api_key=api_key)
+
+
+def get_client():
+    return gemini_client
