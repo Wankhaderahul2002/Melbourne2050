@@ -14,7 +14,7 @@ if not api_key:
         "Please add it to the backend .env file."
     )
 
-gemini_client = genai.Client(api_key=api_key)
+client = genai.Client(api_key=api_key)
 
 
 def get_client():
