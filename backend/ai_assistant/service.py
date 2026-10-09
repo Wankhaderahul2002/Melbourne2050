@@ -141,7 +141,7 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
     with use_context(state):
         for round_index in range(MAX_ROUNDS):
             kwargs = {
-                "model": os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+                "model": os.getenv("GEMINI_MODEL", "gemma-4-31b-it"),
                 "input": next_input, "tools": TOOLS, "store": True,
                 "system_instruction": SYSTEM_PROMPT, "timeout": 90,
             }
