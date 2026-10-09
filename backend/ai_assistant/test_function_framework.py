@@ -9,23 +9,27 @@ from unittest.mock import patch
 
 if __package__:
     from . import functions as f
-    from .constants import SUPPORTED_FACTORS
+    from .constants import SUPPORTED_FACTORS, POSITION_FACTORS
     from .dispatcher import FUNCTION_HANDLERS, execute_function
     from .tools import TOOLS
-    from .validators import validate_weights
-    from .data_service import DataService, area_scores_from_view, resolve_area, require_area, AreaResolutionError
+    from .validators import validate_weights, validate_year
+    from .data_service import DataService, area_scores_from_view, resolve_area, require_area, AreaResolutionError, validate_supported_year, active_position_factors
     from .repository import DataAccessError, DataIntegrityError, Repository
 else:
     import functions as f
-    from constants import SUPPORTED_FACTORS
+    from constants import SUPPORTED_FACTORS, POSITION_FACTORS
     from dispatcher import FUNCTION_HANDLERS, execute_function
     from tools import TOOLS
-    from validators import validate_weights
-    from data_service import DataService, area_scores_from_view, resolve_area, require_area, AreaResolutionError
+    from validators import validate_weights, validate_year
+    from data_service import DataService, area_scores_from_view, resolve_area, require_area, AreaResolutionError, validate_supported_year, active_position_factors
     from repository import DataAccessError, DataIntegrityError, Repository
 
 
 class FrameworkTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(f, "validate_supported_year", side_effect=validate_year))
+        self.enterContext(patch.object(f, "active_position_factors", return_value=list(POSITION_FACTORS)))
+
     def test_data_tools_reach_repository_and_preserve_access_errors(self) -> None:
         calls = {
             "get_area_scores": {"area": "Clayton", "year": 2042},
@@ -44,8 +48,7 @@ class FrameworkTests(unittest.TestCase):
                     execute_function(name, arguments)
 
     def test_frontend_state_has_no_database_backed_invention(self) -> None:
-        with self.assertRaisesRegex(NotImplementedError, "frontend/session-state"):
-            f.get_ui_state()
+        self.assertIsNone(f.get_ui_state()["selected_area"])
 
     def test_injected_executor_does_not_use_django_executor(self) -> None:
         with patch(f"{Repository.__module__}.execute_read") as execute:
@@ -117,9 +120,8 @@ class FrameworkTests(unittest.TestCase):
     def test_ui_action_contracts(self) -> None:
         cases = [
             ("set_year", {"year": 2042}, {"year": 2042}),
-            ("set_active_factors", {"factors": ["housing", "climate"]}, {"factors": ["housing", "climate"]}),
+            ("set_active_factors", {"factors": ["housing", "healthcare"]}, {"factors": ["housing", "healthcare"]}),
             ("set_active_factors", {"factors": []}, {"factors": []}),
-            ("show_top_areas", {"year": 2042}, {"year": 2042, "factor": None, "limit": 5}),
             ("reset_view", {}, {}),
         ]
         for name, arguments, parameters in cases:
@@ -169,7 +171,8 @@ class FrameworkTests(unittest.TestCase):
         self.assertEqual(len(SUPPORTED_FACTORS), 8)
         for factor in SUPPORTED_FACTORS:
             with self.subTest(factor=factor):
-                self.assertEqual(f.show_top_areas(2042, factor)["parameters"]["factor"], factor)
+                with patch.object(f, "get_top_areas", return_value={"areas": []}):
+                    self.assertEqual(f.show_top_areas(2042, factor)["actions"][0]["parameters"]["factor"], factor)
                 with patch.object(f, "DataService") as service:
                     f.get_area_timeseries("Clayton", factor)
                     service.return_value.timeseries.assert_called_once_with("Clayton", factor)
@@ -270,6 +273,9 @@ class QueryIntegrationTests(unittest.TestCase):
         resolution_patcher = patch.object(f, "require_area", side_effect=lambda area: require_area(area, self.repository))
         resolution_patcher.start()
         self.addCleanup(resolution_patcher.stop)
+        self.enterContext(patch.object(f, "validate_supported_year", side_effect=lambda year: validate_supported_year(year, self.repository)))
+        self.enterContext(patch.object(f, "active_position_factors", side_effect=lambda: active_position_factors(self.repository)))
+        self.enterContext(patch.object(self.repository, "frontend_distances", return_value={f"10000000{i}": float(i) for i in range(1, 5)}))
 
     def executor(self, sql: str, parameters: tuple) -> list[dict]:
         self.assertTrue(sql.lstrip().upper().startswith("SELECT"))
@@ -435,12 +441,12 @@ class QueryIntegrationTests(unittest.TestCase):
         result = f.get_area_timeseries("Alpha - East", "housing")
         self.assertEqual([row["year"] for row in result["series"]], [2026, 2027, 2042])
         self.assertEqual(result["series"][0]["position"], 0)
-        self.assertEqual(result["series"][1]["availability"], "not_recorded")
+        self.assertEqual(result["series"][1]["availability"], "unavailable")
         self.assertIsNone(result["series"][1]["position"])
-        self.assertIsNone(result["series"][1]["is_extrapolated"])
-        self.assertTrue(result["series"][2]["is_extrapolated"])
+        self.assertFalse(result["series"][1]["data_quality"]["any_extrapolated"])
+        self.assertTrue(result["series"][2]["data_quality"]["any_extrapolated"])
         self.assertTrue(result["series"][2]["is_projection"])
-        self.assertEqual(result["series"][2]["quality_flag"], "modelled")
+        self.assertFalse(result["series"][2]["data_quality"]["any_estimated"])
         overall = f.get_area_timeseries("Beta")
         self.assertTrue(all(row["score"] is None for row in overall["series"]))
 
@@ -451,6 +457,8 @@ class QueryIntegrationTests(unittest.TestCase):
         result = f.search_areas(2026, {"healthcare": {"min": 90}}, ["housing"])
         self.assertEqual([row["area"] for row in result["matches"]], ["Beta"])
         self.assertEqual(f.search_areas(2026, {"housing": {"min": 99}}, ["housing"])["matches"], [])
+        maximum = f.search_areas(2026, {"housing": {"max": 40}}, ["housing"])
+        self.assertEqual([row["sa2_code"] for row in maximum["matches"]], ["100000001", "100000003"])
 
     def test_top_is_explicitly_neutral_and_has_stable_ties(self) -> None:
         self.db.execute("UPDATE suburb_position SET position=80 WHERE suburb_id=3 AND factor_id=? AND year=2026",
@@ -466,30 +474,32 @@ class QueryIntegrationTests(unittest.TestCase):
         self.assertEqual(len(result["areas"]), 1)
         self.assertEqual(result["areas"][0]["position_change"], 60)
         self.assertEqual(result["excluded_incomplete_count"], 1)
-        self.assertEqual(f.get_change_rankings(2026, 2042, "housing")["status"], "methodology_unavailable")
+        self.assertEqual(f.get_change_rankings(2026, 2042, "housing")["effective_direction"], "increase")
         self.assertEqual(f.get_change_rankings(2026, 2042, "housing", direction="decrease")["areas"], [])
         with self.assertRaises(ValueError):
             f.get_change_rankings(2042, 2026, "housing")
 
-    def test_recommendation_eligibility_excludes_missing_factors_without_formula(self) -> None:
+    def test_recommendations_use_frontend_weights_and_exclude_missing_factors(self) -> None:
         weights = {"housing": 2.5, "healthcare": 1}
         result = f.recommend_areas(2026, weights)
-        self.assertEqual(result["status"], "methodology_unavailable")
+        self.assertEqual(result["status"], "ok")
         self.assertEqual(result["eligible_area_count"], 3)
         self.assertEqual(result["excluded_incomplete_count"], 1)
-        self.assertEqual(result["recommendations"], [])
+        self.assertEqual([row["recommendation_score"] for row in result["recommendations"]], [57, 54, 23])
         self.assertEqual(weights, {"housing": 2.5, "healthcare": 1})
+        self.assertEqual(result["effective_weights"], {"housing": 2.5 / 3.5, "healthcare": 1 / 3.5})
         self.assertEqual(f.recommend_areas(2026, weights, ["housing"])["eligible_area_count"], 4)
         for kwargs in ({"weights": {}}, {"weights": {"housing": 0}},
                        {"weights": {"housing": 1}, "excluded_factors": ["housing"]}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 f.recommend_areas(2026, **kwargs)
 
-    def test_similarity_preserves_reference_and_never_invents_distance(self) -> None:
+    def test_similarity_uses_deterministic_euclidean_distance(self) -> None:
         result = f.find_similar_areas("Beta", 2026, ["housing"])
         self.assertEqual(result["eligible_area_count"], 2)
-        self.assertEqual(result["similar_areas"], [])
-        self.assertEqual(result["status"], "methodology_unavailable")
+        self.assertEqual([row["distance"] for row in result["similar_areas"]], [40, 40])
+        self.assertEqual([row["sa2_code"] for row in result["similar_areas"]], ["100000001", "100000002"])
+        self.assertEqual(result["status"], "ok")
         self.assertTrue(result["reference_complete"])
         self.assertEqual(f.find_similar_areas("Sparse", 2026, ["housing"])["eligible_area_count"], 0)
 
@@ -535,8 +545,8 @@ class QueryIntegrationTests(unittest.TestCase):
                 service.factor_value(config, {**row, **edits})
 
     def test_duplicate_fact_rows_fail_instead_of_max_aggregation(self) -> None:
-        self.db.execute("INSERT INTO suburb_position SELECT * FROM suburb_position WHERE suburb_id=1 AND year=2026")
-        with self.assertRaisesRegex(DataIntegrityError, "Duplicate"):
+        rows = self.repository.position_profiles([2026], ["100000001"])
+        with patch.object(self.repository, "position_profiles", return_value=rows + rows), self.assertRaisesRegex(DataIntegrityError, "Duplicate"):
             DataService(self.repository).area_scores("Alpha - East", 2026)
 
     def test_adapter_failures_are_sanitised_not_empty_results(self) -> None:
@@ -562,7 +572,7 @@ class QueryIntegrationTests(unittest.TestCase):
 
     def test_absent_legacy_climate_is_unavailable_not_zero(self) -> None:
         result = f.get_area_timeseries("Beta", "climate")
-        self.assertTrue(all(row["availability"] == "not_recorded" for row in result["series"]))
+        self.assertTrue(all(row["availability"] == "unavailable" for row in result["series"]))
         self.assertTrue(all(row["position"] is None for row in result["series"]))
         self.assertEqual(f.get_top_areas(2026, "climate")["areas"], [])
 
@@ -575,7 +585,110 @@ class QueryIntegrationTests(unittest.TestCase):
                         (self.factor_ids["housing"],))
         result = f.get_change_rankings(2026, 2042, "housing", direction="decrease")
         self.assertEqual(result["areas"], [])
-        self.assertEqual(result["excluded_incomplete_count"], 2)
+
+    def test_change_ordering_and_legacy_aliases_remain_numerical(self):
+        self.db.execute("UPDATE suburb_position SET position=90 WHERE suburb_id=3 AND factor_id=? AND year=2042",
+                        (self.factor_ids["housing"],))
+        increasing = f.get_change_rankings(2026, 2042, "housing", direction="improvement")
+        self.assertEqual([row["delta"] for row in increasing["areas"]], [60, 50])
+        self.assertEqual(increasing["semantics"], "neutral_position_change")
+        self.db.execute("UPDATE suburb_position SET position=10 WHERE suburb_id IN (2,3) AND factor_id=? AND year=2042",
+                        (self.factor_ids["housing"],))
+        decreasing = f.get_change_rankings(2026, 2042, "housing", direction="decline")
+        self.assertEqual([row["delta"] for row in decreasing["areas"]], [-70, -30])
+        self.assertEqual(decreasing["effective_direction"], "decrease")
+
+    def test_comparison_and_rankings_use_batched_verified_view_profiles(self):
+        result = f.compare_areas(["East", "Beta"], 2042, ["housing"])
+        self.assertEqual(result["factors_compared"], ["housing"])
+        self.assertEqual(set(result["areas"][0]["factors"]), {"housing"})
+        self.assertTrue(result["areas"][0]["data_quality"]["any_extrapolated"])
+        self.assertEqual(result["areas"][0]["factors"]["housing"]["raw_value"], 500)
+        self.assertEqual(result["areas"][0]["data_quality"]["factors_available"], 7)
+        batches = [sql for sql, _ in self.executed if "WHERE year IN" in sql]
+        self.assertEqual(len(batches), 1)
+        self.assertFalse(any("FROM suburb_position" in sql for sql, _ in self.executed))
+
+    def test_missing_year_row_preserves_unknown_quality_and_no_fabricated_years(self):
+        self.db.execute("DELETE FROM suburb_position WHERE suburb_id=3 AND year=2027")
+        result = f.get_area_timeseries("Beta", "housing")
+        self.assertEqual([row["year"] for row in result["series"]], [2026, 2027, 2042])
+        missing = result["series"][1]
+        self.assertIsNone(missing["position"])
+        self.assertIsNone(missing["data_quality"]["any_estimated"])
+        self.assertEqual(missing["availability"], "not_recorded")
+
+    def test_similarity_multiple_axes_and_incomplete_reference(self):
+        import math
+        result = f.find_similar_areas("Beta", 2026, ["housing", "healthcare"])
+        self.assertEqual(result["factors_used"], ["housing", "healthcare"])
+        self.assertEqual(result["similar_areas"][0]["sa2_code"], "100000001")
+        self.assertAlmostEqual(result["similar_areas"][0]["distance"], math.sqrt(40 ** 2 + 10 ** 2))
+        self.assertNotIn("100000003", [row["sa2_code"] for row in result["similar_areas"]])
+        self.assertEqual(result["excluded_incomplete_count"], 1)
+        incomplete = f.find_similar_areas("Sparse", 2026, ["housing"])
+        self.assertEqual(incomplete["status"], "insufficient_reference_data")
+        self.assertEqual(incomplete["similar_areas"], [])
+
+    def test_recommendation_weight_exclusions_ties_and_missing_metadata(self):
+        result = f.recommend_areas(2026, {"housing": 5, "healthcare": 3}, ["housing"])
+        self.assertEqual(result["weights_used"], {"healthcare": 3})
+        self.assertEqual(result["effective_weights"], {"healthcare": 1})
+        self.assertEqual(result["recommendations"][0]["recommendation_score"], 99)
+        self.assertTrue(all(row["overall_score"] is None for row in result["recommendations"]))
+        with patch.object(self.repository, "frontend_distances", return_value={"100000001": 20, "100000002": 10}):
+            tied = f.recommend_areas(2026, {"transport": 1})
+        self.assertEqual([row["sa2_code"] for row in tied["recommendations"]], ["100000002", "100000001"])
+        self.assertEqual(tied["excluded_missing_distance_count"], 2)
+        for weight in (0.5, 6, 50):
+            with self.subTest(weight=weight), self.assertRaises(ValueError):
+                f.recommend_areas(2026, {"housing": weight})
+
+    def test_year_factor_ui_validation_and_deduplication_against_database(self):
+        self.assertEqual(f.set_year(2042)["parameters"], {"year": 2042})
+        with self.assertRaises(ValueError):
+            f.set_year(2032)
+        self.assertEqual(f.set_active_factors(["schools", "education", "housing", "housing"])["parameters"]["factors"], ["education", "housing"])
+        self.db.execute("UPDATE factor SET is_active=0 WHERE code='housing'")
+        with self.assertRaises(ValueError):
+            f.set_active_factors(["housing"])
+        self.assertEqual(f.set_active_factors([])["parameters"]["factors"], [])
+
+    def test_show_top_reuses_ranking_and_does_not_invent_overall(self):
+        result = f.show_top_areas(2026, "healthcare", 2)
+        self.assertEqual(result["data"], f.get_top_areas(2026, "healthcare", 2))
+        self.assertEqual(result["actions"][0]["action"], "show_top_areas")
+        self.assertEqual(f.show_top_areas(2026)["actions"], [])
+
+    def test_metadata_aliases_and_neutral_semantics(self):
+        self.assertEqual(f.get_data_metadata("years")["available_years"], [2026, 2027, 2042])
+        self.assertIn("factor_definitions", f.get_data_metadata("factors"))
+        self.assertFalse(f.get_data_metadata("position_semantics")["position_semantics"]["higher_is_better"])
+        self.assertIn("Euclidean", f.get_data_metadata("methodology")["methodology"]["similarity"])
+        self.assertNotIn("climate", f.get_data_metadata("factors")["position_factors"])
+
+    def test_ec2_validation_helper_runs_all_data_tools_against_offline_fixture(self):
+        if __package__:
+            from .test_all_functions_rds import DATA_TOOLS, inputs, run_tool
+        else:
+            self.skipTest("The EC2 helper runs as an ai_assistant package module.")
+        with patch(f"{Repository.__module__}.execute_read", side_effect=self.repository.executor):
+            seed = inputs()
+            self.assertEqual(seed["years"], [2026, 2027, 2042])
+            self.assertEqual(seed["year"], 2042)
+            for name in DATA_TOOLS:
+                with self.subTest(tool=name):
+                    result = run_tool(name, seed)
+                    self.assertEqual(result["function"], name)
+                    json.dumps(result, allow_nan=False)
+
+    def test_limits_area_counts_and_injection_strings_fail_validation(self):
+        with self.assertRaises(ValueError):
+            f.compare_areas(["Beta"] * 21, 2026)
+        with self.assertRaises(ValueError):
+            f.get_top_areas(2026, "housing", 101)
+        with self.assertRaises(ValueError):
+            f.search_areas(2026, {"housing OR 1=1": {"min": 0}})
 
 
 if __name__ == "__main__":

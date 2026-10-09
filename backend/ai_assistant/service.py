@@ -7,7 +7,7 @@ import re
 import time
 from typing import Any
 
-from .context import use_context
+from .context import use_context, apply_ui_action
 from .dispatcher import FUNCTION_HANDLERS, execute_function
 from .data_service import AreaResolutionError
 from .prompt import SYSTEM_PROMPT
@@ -101,6 +101,9 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
         raise ValueError("message must contain 1 to 4000 characters.")
     state = deepcopy(state or {})
     pending = state.get("area_clarification")
+    if pending and message.strip().casefold() in {"reset", "reset view", "reset the view", "reset map", "reset the map"}:
+        state.pop("area_clarification", None)
+        pending = None
     selected = None
     if pending:
         # A follow-up must explicitly identify one candidate, not just say "yes".
@@ -177,6 +180,11 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                         raise ValueError("Invalid tool result shape.")
                     if result.get("type") == "ui_action":
                         validate_ui_action(result, tool_name=name)
+                    if name == "show_top_areas" and not is_error and not clarification:
+                        if set(result) != {"actions", "data"} or not isinstance(result["actions"], list):
+                            raise ValueError("Invalid ranking/action result.")
+                        for action in result["actions"]:
+                            validate_ui_action(action, tool_name=name)
                     encoded = json.dumps(result, allow_nan=False)
                 except (TypeError, ValueError):
                     result = {"error": {"code": "invalid_tool_result", "message": "The tool returned unusable data."}}
@@ -186,16 +194,23 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                     encoded, is_error = json.dumps(result), True
                 next_input.append({"type": "function_result", "name": name, "call_id": call_id,
                                    "is_error": is_error, "result": [{"type": "text", "text": encoded}]})
+                emitted = []
                 if not is_error and result.get("type") == "ui_action":
-                    actions.append(result)
-                    state["pending_actions"] = (state.get("pending_actions", []) + [result])[-16:]
+                    emitted = [result]
+                elif not is_error and name == "show_top_areas" and "actions" in result:
+                    emitted = result["actions"]
+                    data.append({"function": name, "result": result["data"]})
                 else:
                     data.append({"function": name, "result": result})
+                for action in emitted:
+                    apply_ui_action(action)
+                    actions.append(action)
+                    state["pending_actions"] = (state.get("pending_actions", []) + [action])[-16:]
                 if name == "recommend_areas" and not is_error and result.get("status") != "methodology_unavailable":
                     # Keep enough trusted identity/evidence for follow-ups without
                     # filling signed local-development session cookies with profiles.
                     state["previous_recommendations"] = [
-                        {key: row[key] for key in ("area", "sa2_code", "score", "match_score") if key in row}
+                        {key: row[key] for key in ("area", "sa2_code", "recommendation_score", "match_score") if key in row}
                         for row in result.get("recommendations", [])[:5]
                     ]
     raise ChatError("The assistant could not finish the request.", "tool_limit")

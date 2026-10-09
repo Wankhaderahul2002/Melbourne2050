@@ -18,7 +18,7 @@ rejected, including Gemini interaction IDs. Optional fields:
 - `ui_state`: a full snapshot of frontend-reported state. Optional fields are
   `selected_area` (string/null), `sa2_code` (nine-digit string/null),
   `year` (integer 2026–2052/null), `active_factors` (array/null). Omitted fields
-  are unknown. A new snapshot clears pending action acknowledgements in context.
+  are unknown. A new snapshot clears pending actions and supersedes server-requested state.
 
 Example response (illustrative candidates; actual names/codes come from RDS):
 
@@ -82,19 +82,33 @@ Only this structured envelope is executable; text in `message` is never an actio
 | `select_area` | `area`: canonical string; `sa2_code`: nine-digit string |
 | `set_year` | `year`: integer 2026–2052 |
 | `set_active_factors` | `factors`: array; replaces the selection; `[]` clears it |
-| `show_top_areas` | `year`: integer; `factor`: canonical name/null; `limit`: positive integer |
+| `show_top_areas` | `year`: supported integer; `factor`: canonical name; `limit`: integer 1?100 |
 | `reset_view` | `{}` |
 
-Factor identifiers: `population`, `housing`, `environment`, `green_space`,
-`education`, `healthcare`, `transport`, `climate`; `schools` normalises to
-`education`. Climate is legacy configuration, not a guarantee of available data.
+Active Iteration 3 factor identifiers: `population`, `housing`, `environment`,
+`green_space`, `education`, `healthcare`, `transport`; `schools` normalises to
+`education`. `set_active_factors` checks active DB configuration and deduplicates
+in supplied order. Legacy `climate` metadata has no exposed view position and is
+not accepted for UI factor selection. Metadata exposes usable `position_factors`.
 The backend validates action names, parameter keys/types and JSON safety. It
 does not execute frontend actions or claim that they succeeded. Send updated
 `ui_state` after applying actions. No JavaScript, DOM selectors or code are
 part of this contract. Unknown actions should be ignored and reported by the UI.
-`show_top_areas` is a display request, not a calculated recommendation; project
-positions are neutral axes, not higher-is-better scores. Overall score stays null
-unless a separate approved personalised methodology supplies one.
+
+`show_top_areas` returns ranking evidence in `data` and a safe display action in
+`actions`, using the same calculation as `get_top_areas`. An omitted factor yields
+an explicit unavailable result and no action. Positions are neutral axes, not
+higher-is-better scores. Recommendations separately use explicit user priorities
+and the active frontend formula, returning `recommendation_score`; `overall_score`
+remains null. See [formula, parity and deployment details](ai-assistant-release.md).
+
+`get_ui_state` returns the latest requested state when present, otherwise the
+frontend snapshot. It identifies the source with `state_source`, and retains the
+frontend snapshot separately as `reported_ui_state`. Requested state is not
+confirmation of frontend execution. `reset_view` clears prior recommendations,
+area clarification and pending requests, then records the reset request. Server
+reset defaults are `selected_area: null`, `sa2_code: null`, `year: null`, and
+`active_factors: []`. The frontend reports its actual reset state afterwards.
 
 ## Errors and retries
 
@@ -118,58 +132,38 @@ rounds. Coordinate frontend/proxy timeouts with this synchronous API (no streami
 Do not automatically replay the entire POST or reapply actions after an uncertain
 network outcome. No whole-chat idempotency key is implemented.
 
-## Backend function review (2026-10-09)
+## Backend validation (2026-10-09)
 
-A = complete for current backend contract; B = implemented, needs live RDS test;
-C = partial; D = not implemented; E = depends on DS/business methodology.
-"Complete" does not claim frontend execution or new live testing in this change.
+All 15 functions are implemented and tested offline. Recommendations match the
+active frontend weighted-position formula; similarity uses Euclidean distance.
+New RDS operations still require deployment validation. The existing single-area
+and clarification flows were previously confirmed on EC2 by the team.
 
-| Function | Status | Evidence / remaining work |
-| --- | --- | --- |
-| `get_area_scores` | A | Verified view, user-confirmed EC2/RDS/Gemini flow |
-| `compare_areas` | B | Resolution, selected factors, null handling and distinct-area checks tested offline; live cross-check prepared |
-| `get_area_timeseries` | B | Chronological years, missing values, factor alias and projection metadata tested offline; live cross-check prepared |
-| `search_areas` | B | Parameterised position thresholds implemented; validate base-table data on EC2 |
-| `get_top_areas` | C | Named-factor position ordering implemented; live check pending; overall preference ranking needs DS formula |
-| `get_change_rankings` | C | Increase/decrease implemented; live check pending; improvement/decline require methodology |
-| `recommend_areas` | E | Eligibility prepared; matching/aggregation formula and target choices absent |
-| `find_similar_areas` | E | Reference/candidate validation prepared; similarity metric/weights absent |
-| `get_data_metadata` | B | Config queries implemented; live verification of remaining tables pending |
-| `select_area` | A | Shared resolution; canonical identity; allowlisted action; frontend executes |
-| `set_year` | A | Validated year action |
-| `set_active_factors` | A | Validated factors and aliases; supports empty selection |
-| `show_top_areas` | A | Validated display action only; ranking data remains separate |
-| `reset_view` | A | Empty-parameter reset action |
-| `get_ui_state` | A | Request-scoped frontend snapshot, pending actions and prior recommendations; no fabricated state |
-
-Next backend priorities are live validation of **compare_areas**, then
-**get_area_timeseries**. Their existing algorithms were preserved. No other
-unfinished scoring functions were implemented in this change.
-
-## Verification commands
-
+The [release checklist](ai-assistant-release.md) contains the full function table,
+exact file manifest, formula/parity evidence and nine individual live commands.
 From `backend`, with the project's virtual environment active:
 
 ```bash
-python -m unittest ai_assistant.test_function_framework ai_assistant.test_chat ai_assistant.test_gemini_retry_sdk -v
+python -m unittest ai_assistant.test_function_framework ai_assistant.test_chat ai_assistant.test_scoring_parity ai_assistant.test_gemini_retry_sdk -v
 ```
 
 These tests use synthetic rows, fake Gemini responses and cookie sessions; no
-RDS or real Gemini requests. The installed-SDK test uses a fake HTTP transport/key
-and skips if google-genai is unavailable.
+RDS or real Gemini requests. Node is needed only to execute the unchanged frontend
+calculator for parity. The installed-SDK test uses a fake transport and skips if
+google-genai is unavailable. Parity tests skip when Node is absent.
 
-On EC2, check project configuration and run the read-only data checks:
+On EC2, run read-only project data validation:
 
 ```bash
 python manage.py check
-python -m ai_assistant.test_get_area_scores_rds --run-on-ec2 --include-comparison-timeseries
+python -m ai_assistant.test_all_functions_rds --run-on-ec2 --tool all
 ```
 
-The smoke test chooses real SA2 codes from 2042 view rows, compares two areas,
-and cross-checks housing timeseries against the view. It creates no test database
-and performs no migrations. If the Django session table is absent, apply the
-existing sessions migration through the team's normal deployment process before
-HTTP testing. The session feature itself writes conversation state to that table.
+The helper discovers actual years, canonical SA2 codes and active factors before
+running all nine data functions. It creates no test database and performs no
+migrations. If the Django session table is absent, apply the existing sessions
+migration through the team's normal deployment process before HTTP testing.
+The chat session feature itself writes conversation state to that table.
 
 To test HTTP locally **on EC2**, use the running backend's URL, or start a
 temporary loopback server in another terminal: `python manage.py runserver 127.0.0.1:8000`.

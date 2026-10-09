@@ -35,6 +35,7 @@ class ChatView(APIView):
             state = {} if payload["reset_context"] else deepcopy(request.session.get(SESSION_KEY, {}))
             if "ui_state" in payload:
                 state["ui_state"] = payload["ui_state"]
+                state.pop("requested_ui_state", None)
                 state["pending_actions"] = []
             result, updated_state = chat(payload["message"], state)
             # Validate before session mutation or response rendering; failures here

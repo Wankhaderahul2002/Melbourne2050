@@ -1,16 +1,15 @@
 """Tool declarations for the existing google-genai Interactions API.
 
 Optional nullable arguments may be omitted to use the Python defaults.
-Queries and transformations are implemented; database execution is deliberately
-disabled. Iteration 3 positions are neutral, and unavailable methodology is explicit.
+Queries execute through the existing Django connection. Iteration 3 positions are neutral, and unavailable methodology is explicit.
 """
 
 from copy import deepcopy
 
 if __package__:
-    from .constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
+    from .constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS, MAX_LIMIT, MAX_COMPARISON_AREAS
 else:
-    from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
+    from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS, MAX_LIMIT, MAX_COMPARISON_AREAS
 
 AREA = {"type": "string", "description": "Greater Melbourne area name (canonical, short or partial) or SA2 code. Ambiguous matches require user clarification; never choose a candidate yourself. After selection, use its SA2 code."}
 YEAR = {
@@ -21,10 +20,10 @@ FACTOR = {
     "type": "string", "enum": sorted(SUPPORTED_FACTORS | FACTOR_ALIASES.keys()),
     "description": "Canonical database factor; schools is an alias for education.",
 }
-OPTIONAL_FACTOR = {"anyOf": [FACTOR, {"type": "null"}], "description": "Omit or use null for overall livability."}
+OPTIONAL_FACTOR = {"anyOf": [FACTOR, {"type": "null"}], "description": "Timeseries: omit for all factors. Rankings/display: a named factor is needed; omission returns an explicit unavailable result, never a universal score."}
 FACTORS = {"type": "array", "items": FACTOR}
 OPTIONAL_FACTORS = {"anyOf": [FACTORS, {"type": "null"}], "description": "Optional factor selection."}
-LIMIT = {"type": "integer", "minimum": 1, "default": 5, "description": "Maximum number of areas to return."}
+LIMIT = {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": 5, "description": "Maximum number of areas to return."}
 BOUNDS = {
     "type": "object",
     "properties": {"min": {"type": "number", "minimum": 0, "maximum": 100}, "max": {"type": "number", "minimum": 0, "maximum": 100}},
@@ -61,7 +60,7 @@ TOOLS = [
         "Use to compare two or more SA2 profiles in the same year. Report positions and "
         "units; do not infer which area is better without explicit preferences and "
         "methodology. Missing data must remain unavailable.",
-        {"areas": {"type": "array", "items": AREA, "minItems": 2},
+        {"areas": {"type": "array", "items": AREA, "minItems": 2, "maxItems": MAX_COMPARISON_AREAS},
          "year": YEAR, "factors": OPTIONAL_FACTORS}, ["areas", "year"],
     ),
     _tool(
@@ -93,8 +92,8 @@ TOOLS = [
     _tool(
         "get_change_rankings",
         "Use increase/decrease to rank numerical position changes for a named factor "
-        "between two years. Do not reinterpret improvement/decline as axis movement: "
-        "those requests return methodology_unavailable without preferences. Do not call "
+        "between two years. Legacy improvement/decline alias numerical increase/decrease "
+        "only, never objectively better/worse. Do not call "
         "percentile changes native-unit changes.",
         {"start_year": YEAR, "end_year": YEAR, "factor": OPTIONAL_FACTOR,
          "limit": LIMIT, "direction": {
@@ -103,30 +102,29 @@ TOOLS = [
     ),
     _tool(
         "recommend_areas",
-        "Use for personal priorities, interpreted as relative non-negative weights. The "
-        "tool validates eligibility but currently returns methodology_unavailable "
-        "because target choices and the approved preference-match formula are absent. "
-        "Never calculate or invent a ranking yourself; report the tool's reason.",
+        "Rank using the approved frontend weighted-position calculation. Active priorities "
+        "must be 1 to 5 (50/30/20 priorities can be expressed as 5/3/2). Excluded factors "
+        "do not contribute; incomplete candidates are excluded. This user-weighted score "
+        "is not universal livability. Backend computes and rounds scores; never calculate them yourself.",
         {"year": YEAR, "weights": {
             "type": "object", "properties": {
-                name: {"type": "number", "minimum": 0} for name in sorted(SUPPORTED_FACTORS | FACTOR_ALIASES.keys())
+                name: {"type": "number", "minimum": 1, "maximum": 5} for name in sorted(SUPPORTED_FACTORS | FACTOR_ALIASES.keys())
             }, "additionalProperties": False,
         }, "excluded_factors": OPTIONAL_FACTORS, "limit": LIMIT}, ["year", "weights"],
     ),
     _tool(
         "find_similar_areas",
-        "Use to prepare an area's profile and candidate eligibility for alternatives. "
-        "The supplied reference has no similarity formula, so this returns "
-        "methodology_unavailable. Do not substitute an invented distance metric or rank "
-        "areas yourself.",
+        "Find similar areas by backend-computed Euclidean distance on the chosen 0..100 "
+        "positions. Lower distance means more similar, not better. Excludes the reference "
+        "and incomplete candidates; use the returned distance and quality flags.",
         {"area": AREA, "year": YEAR, "factors": OPTIONAL_FACTORS, "limit": LIMIT},
         ["area", "year"],
     ),
     _tool(
         "get_data_metadata",
         "Use to verify actual timeline years, factor configuration, scope, supported "
-        "SA2 names/codes, availability or preference options. climate may be active but "
-        "have no options; schools maps to education. Metadata is not proof that every "
+        "SA2 names/codes, availability or preference options. position_factors lists "
+        "active keys exposed by the view; schools maps to education. Metadata is not proof that every "
         "factor has data in every year.",
         {"query_type": {"anyOf": [{"type": "string", "enum": sorted(METADATA_QUERIES)}, {"type": "null"}],
                         "description": "Metadata section: " + ", ".join(sorted(METADATA_QUERIES)) + ". Omit for all metadata."}}, [],
@@ -144,22 +142,22 @@ TOOLS = [
     _tool(
         "set_year",
         "Use when the user asks to change the displayed projection year. Returns a UI "
-        "action request; it does not retrieve scores or prove data availability.",
+        "action request after checking the actual timeline years.",
         {"year": YEAR}, ["year"],
     ),
     _tool(
         "set_active_factors",
         "Use when the user asks to show, hide or restrict displayed factors. Pass the "
-        "complete desired factor list; an empty list clears it. For relative changes "
+        "complete desired factor list; duplicates are removed and an empty list clears it. For relative changes "
         "such as hiding one factor, get_ui_state provides the existing list. Returns a "
         "UI action request only.",
         {"factors": FACTORS}, ["factors"],
     ),
     _tool(
         "show_top_areas",
-        "Use when the user asks the interface to display top areas. Pair with "
-        "get_top_areas to obtain the actual ranking. This returns only a display action "
-        "request and does not calculate rankings or execute frontend code.",
+        "Retrieve the highest numeric positions using get_top_areas and request their "
+        "display. Returns ranking data and an allowlisted action. A factor is needed; "
+        "there is no implicit overall ranking or frontend code execution.",
         {"year": YEAR, "factor": OPTIONAL_FACTOR, "limit": LIMIT}, ["year"],
     ),
     _tool(

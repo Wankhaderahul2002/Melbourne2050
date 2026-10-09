@@ -1,7 +1,7 @@
 """Read-only query plans from the October 5, 2026 iteration 3 database reference.
 
-get_area_scores uses the verified v_suburb_positions view. Other queries retain
-their documented base columns until their view mappings are verified separately.
+Area profiles use the verified v_suburb_positions view. Authored metadata uses
+the documented Iteration 3 base tables; unverified detail views are not guessed.
 Execution uses Django's existing connection for authorised read queries.
 """
 
@@ -100,11 +100,24 @@ class Repository:
 
     def areas(self) -> list[dict]:
         return self._read("""
-            SELECT s.suburb_id, s.sa2_code, s.name, s.short_name, s.lga_name,
-                   r.code AS region_code, r.name AS region_name
-            FROM suburb s JOIN region r ON r.region_id = s.region_id
-            ORDER BY s.sa2_code
+            SELECT DISTINCT suburb_id, sa2_code, suburb_name AS name, short_name,
+                   lga_name, NULL AS region_code, region AS region_name
+            FROM v_suburb_positions ORDER BY sa2_code
         """)
+
+    def position_profiles(self, years: list[int], sa2_codes: list[str]) -> list[dict]:
+        """One batch across requested areas/years using only verified view columns."""
+        if not years or not sa2_codes:
+            return []
+        return self._read("""
+            SELECT suburb_id, sa2_code, suburb_name, short_name, lga_name, region,
+                   centroid_lat, centroid_lon, year, population_pos, housing_pos,
+                   housing_rent, environment_pos, green_space_pos, education_pos,
+                   healthcare_pos, transport_pos, factors_available, factors_missing,
+                   any_extrapolated, any_estimated
+            FROM v_suburb_positions
+            WHERE year IN (""" + ", ".join(["%s"] * len(years)) + ") AND sa2_code IN ("
+            + ", ".join(["%s"] * len(sa2_codes)) + ") ORDER BY sa2_code, year", [*years, *sa2_codes])
 
     def factors(self) -> list[dict]:
         return self._read("""
@@ -171,6 +184,14 @@ class Repository:
             WHERE ps.is_default = %s
             ORDER BY ps.preference_set_id, f.display_order
         """, (True,))
+
+    def frontend_distances(self) -> dict[str, float]:
+        """Reuse the same authored CBD distances served to the active frontend."""
+        try:
+            from core.area_data import get_area_records
+            return {row["sa2_code"]: row["km_from_cbd"] for row in get_area_records()}
+        except (ImportError, OSError, ValueError):
+            raise DataAccessError("Frontend area metadata is unavailable for recommendation ranking.") from None
 
     def view_columns(self) -> list[dict]:
         """Inspect documented views on EC2 before choosing verified column mappings."""

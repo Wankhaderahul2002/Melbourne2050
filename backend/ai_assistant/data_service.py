@@ -1,31 +1,68 @@
 """Iteration 3 query orchestration and JSON-safe transformations, without I/O.
 
-Positions are neutral axes. No overall score, preference matching formula or
-similarity formula is defined by the supplied reference, so none is invented here.
+Positions are neutral axes. Recommendations match the active frontend weighted
+formula for explicit priorities; similarity uses Euclidean distance.
 """
 
 from decimal import Decimal
 import math
 
 if __package__:
-    from .constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
+    from .constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS, POSITION_FACTORS, METADATA_ALIASES
     from .repository import DataIntegrityError, Repository
-    from .validators import validate_non_empty_string
+    from .validators import validate_non_empty_string, validate_year
 else:
-    from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS
+    from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS, POSITION_FACTORS, METADATA_ALIASES
     from repository import DataIntegrityError, Repository
-    from validators import validate_non_empty_string
+    from validators import validate_non_empty_string, validate_year
 
 
 OVERALL_REASON = (
-    "Iteration 3 has no stored overall livability score. Factor choices and an "
-    "agreed preference-match/aggregation method are required; neutral positions "
-    "must not be averaged or treated as higher-is-better scores."
+    "Iteration 3 has no stored universal overall livability score. Supply explicit "
+    "priorities to recommend_areas for the approved frontend weighted-position "
+    "calculation. Individual positions remain neutral axes."
 )
 
 
 def canonical(factor: str) -> str:
     return FACTOR_ALIASES.get(factor, factor)
+
+
+def validate_supported_year(year: int, repository: Repository | None = None) -> None:
+    validate_year(year)
+    rows = (repository or Repository()).years()
+    if year not in {row["year"] for row in rows}:
+        raise ValueError("The requested year is not present in timeline_year.")
+
+
+def active_position_factors(repository: Repository | None = None) -> list[str]:
+    """Active database factors exposed by the verified positions view."""
+    return [row["code"] for row in (repository or Repository()).factors()
+            if boolean(row["is_active"], "is_active") and row["code"] in POSITION_FACTORS]
+
+
+def weighted_position_score(positions: dict, priorities: dict, factors: list[str]) -> int | None:
+    """Match frontend calculateLiveabilityScore, including JS half-up rounding."""
+    if not factors:
+        return None
+    numerator = denominator = 0.0
+    for factor in factors:
+        value, weight = positions.get(factor), priorities.get(factor)
+        if value is None or weight is None or value == "" or weight == "":
+            return None
+        try:
+            value, weight = float(value), float(weight)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not math.isfinite(value) or not math.isfinite(weight) or not 1 <= weight <= 5:
+            return None
+        numerator += value * weight
+        denominator += weight
+    score = numerator / denominator
+    if not math.isfinite(score):
+        return None
+    integer = math.floor(score)
+    return integer + int(score - integer >= 0.5)
 
 
 def number(value: object, field: str, nullable: bool = True) -> float | None:
@@ -146,7 +183,11 @@ def area_scores_from_view(area: str, year: int, repository: Repository | None = 
         raise ValueError("No iteration 3 data is available for this SA2 area in the requested year.")
     if len(rows) != 1:
         raise DataIntegrityError("Duplicate SA2/year rows returned by v_suburb_positions.")
-    row = rows[0]
+    return position_profile(rows[0], resolved, year)
+
+
+def position_profile(row: dict, resolved: dict, year: int) -> dict:
+    """Transform the verified view consistently for single and batch reads."""
     factor_columns = {
         "population": "population_pos", "housing": "housing_pos",
         "environment": "environment_pos", "green_space": "green_space_pos",
@@ -219,7 +260,7 @@ class DataService:
             if (type(row["suburb_id"]) is not int or row["suburb_id"] in self.area_lookup
                     or not isinstance(row["sa2_code"], str) or len(row["sa2_code"]) != 9
                     or not row["sa2_code"].isdigit() or row["sa2_code"] in codes
-                    or not isinstance(row["name"], str) or not isinstance(row["short_name"], str)):
+                    or not isinstance(row["name"], str) or row["short_name"] is not None and not isinstance(row["short_name"], str)):
                 raise DataIntegrityError("Invalid or duplicate SA2 identity.")
             codes.add(row["sa2_code"])
             self.area_lookup[row["suburb_id"]] = row
@@ -237,9 +278,9 @@ class DataService:
 
     def select_factors(self, factors: list[str] | None) -> list[str]:
         if factors is None:
-            # climate remains active in the reference but has no usable options.
+            # Only these seven factors are exposed by the verified position view.
             selected = [row["code"] for row in self.factors if row["is_active"]
-                        and row["has_options"] and row["code"] in SUPPORTED_FACTORS]
+                        and row["code"] in POSITION_FACTORS]
         else:
             selected = [canonical(factor) for factor in factors]
         if not selected:
@@ -252,38 +293,49 @@ class DataService:
     def profiles(self, years: list[int], areas: list[dict], factors: list[str]) -> list[dict]:
         for year in years:
             self.year(year)
-        ids = [area["suburb_id"] for area in areas]
-        rows = self.repository.positions(years, ids, factors)
+        codes = {area["sa2_code"]: area for area in areas}
+        rows = self.repository.position_profiles(years, list(codes))
         lookup = {}
         for row in rows:
-            require(row, ("suburb_id", "factor_code", "year", "position", "raw_value",
-                          "availability", "quality_flag", "is_extrapolated"))
-            if (type(row["suburb_id"]) is not int or type(row["year"]) is not int
-                    or not isinstance(row["factor_code"], str)):
-                raise DataIntegrityError("Invalid position row identity.")
-            key = (row["suburb_id"], row["year"], row["factor_code"])
-            if key in lookup:
-                raise DataIntegrityError("Duplicate suburb/factor/year position rows.")
-            if row["suburb_id"] not in ids or row["year"] not in years or row["factor_code"] not in factors:
-                raise DataIntegrityError("Position rows fall outside the requested query scope.")
-            lookup[key] = row
+            require(row, ("sa2_code", "year"))
+            key = (row["sa2_code"], row["year"])
+            if row["sa2_code"] not in codes or row["year"] not in years or key in lookup:
+                raise DataIntegrityError("Duplicate or out-of-scope SA2/year view row.")
+            lookup[key] = position_profile(row, codes[row["sa2_code"]], row["year"])
         profiles = []
         for area in areas:
             for year in years:
-                values = {factor: self.factor_value(
-                    self.factor_lookup[factor], lookup.get((area["suburb_id"], year, factor))
-                ) for factor in factors}
-                profiles.append({
-                    "area": area["name"], "sa2_code": area["sa2_code"], "year": year,
-                    "is_projection": self.year_lookup[year]["is_projection"],
-                    "livability_score": None, "livability_status": "methodology_unavailable",
-                    "livability_reason": OVERALL_REASON, "value_semantics": "neutral_position",
-                    "factors": values,
-                    "factors_available": [factor for factor, value in values.items()
-                                          if value["availability"] == "available"],
-                    "any_extrapolated": any(value["is_extrapolated"] is True for value in values.values()),
-                    "any_estimated": any(value["quality_flag"] == "estimated" for value in values.values()),
-                })
+                profile = lookup.get((area["sa2_code"], year))
+                if profile is None:
+                    profile = {
+                        "area": area["name"], "short_name": area["short_name"],
+                        "sa2_code": area["sa2_code"], "year": year, "overall_score": None,
+                        "factors": {}, "value_semantics": "neutral_position",
+                        "data_quality": {"factors_available": None, "factors_missing": None,
+                                         "any_extrapolated": None, "any_estimated": None},
+                        "status": "not_recorded",
+                    }
+                values = {}
+                for factor in factors:
+                    value = dict(profile["factors"].get(factor, {"position": None}))
+                    if factor == "housing":
+                        value.setdefault("raw_value", None)
+                    config = self.factor_lookup[factor]
+                    value.update({key: config[key] for key in (
+                        "label", "unit", "position_meaning", "baseline_mode", "baseline_year", "rationale"
+                    )})
+                    value["availability"] = ("available" if value["position"] is not None else
+                                             "not_recorded" if profile.get("status") == "not_recorded" else "unavailable")
+                    value["score"] = None
+                    values[factor] = value
+                profile.update(
+                    factors=values, is_projection=self.year_lookup[year]["is_projection"],
+                    livability_score=None, livability_status="methodology_unavailable", livability_reason=OVERALL_REASON,
+                    factors_available=[key for key, value in values.items() if value["position"] is not None],
+                    any_extrapolated=profile["data_quality"]["any_extrapolated"],
+                    any_estimated=profile["data_quality"]["any_estimated"],
+                )
+                profiles.append(profile)
         return profiles
 
     @staticmethod
@@ -329,7 +381,7 @@ class DataService:
             raise ValueError("Comparison identifiers must resolve to distinct SA2 areas.")
         selected = self.select_factors(factors)
         return {"year": year, "areas": self.profiles([year], resolved, selected),
-                "factors_used": selected, "value_semantics": "neutral_position"}
+                "factors_used": selected, "factors_compared": selected, "value_semantics": "neutral_position"}
 
     def timeseries(self, area: str, factor: str | None) -> dict:
         selected = self.select_factors([factor] if factor is not None else None)
@@ -338,7 +390,10 @@ class DataService:
         years = sorted(self.year_lookup)
         series = []
         for profile in self.profiles(years, [resolved], selected):
-            item = {"year": profile["year"], "score": None, "is_projection": profile["is_projection"]}
+            item = {"year": profile["year"], "score": None, "overall_score": None,
+                    "is_projection": profile["is_projection"], "data_quality": profile["data_quality"],
+                    "any_extrapolated": profile["any_extrapolated"], "any_estimated": profile["any_estimated"],
+                    "factors": profile["factors"]}
             if canonical_factor is None:
                 item.update(status="methodology_unavailable", position=None, factors=profile["factors"])
             else:
@@ -375,7 +430,7 @@ class DataService:
         eligible = [p for p in profiles if self.complete(p, selected)]
         ordered = sorted(eligible, key=lambda p: (-p["factors"][factor]["position"], p["sa2_code"]))
         return {"year": year, "factor": factor, "limit": limit, "areas": ordered[:limit],
-                "ranking_basis": "position_descending", "value_semantics": "neutral_position",
+                "ranking_basis": "position_descending", "semantics": "highest_position", "value_semantics": "neutral_position",
                 "is_preference_ranking": False,
                 "warning": "Highest axis positions, not best or most liveable areas. Read position_meaning.",
                 "excluded_incomplete_count": len(profiles) - len(eligible)}
@@ -384,9 +439,11 @@ class DataService:
         self.year(start)
         self.year(end)
         fields = {"start_year": start, "end_year": end,
-                  "factor": canonical(factor) if factor else None, "direction": direction}
+                  "factor": canonical(factor) if factor else None, "direction": direction,
+                  "effective_direction": {"improvement": "increase", "decline": "decrease"}.get(direction, direction)}
+        direction = fields["effective_direction"]
         selected = self.select_factors([factor]) if factor is not None else None
-        if factor is None or direction in ("improvement", "decline"):
+        if factor is None:
             return unavailable("areas", "Neutral position changes do not establish improvement or decline. "
                                "Select a factor and request increase/decrease for descriptive axis changes; "
                                "overall changes require a preference methodology.", **fields)
@@ -401,16 +458,18 @@ class DataService:
                 incomplete += 1
                 continue
             first, last = before["factors"][selected[0]], after["factors"][selected[0]]
-            change = round(last["position"] - first["position"], 2)
+            change = last["position"] - first["position"]
             if (direction == "increase" and change <= 0) or (direction == "decrease" and change >= 0):
                 continue
             changes.append({"area": before["area"], "sa2_code": code,
                             "start_position": first["position"], "end_position": last["position"],
-                            "position_change": change, "start": first, "end": last})
+                            "position_change": change, "delta": change, "start": first, "end": last,
+                            "data_quality": {"start": before["data_quality"], "end": after["data_quality"]}})
         changes.sort(key=lambda row: ((-1 if direction == "increase" else 1) * row["position_change"], row["sa2_code"]))
         return {**fields, "areas": changes[:limit], "value_semantics": "neutral_position",
                 "excluded_incomplete_count": incomplete,
-                "warning": "Per-year percentile changes are relative ranks, not changes in native units."}
+                "semantics": "neutral_position_change",
+                "warning": "Increase/decrease (including legacy improvement/decline aliases) are numerical axis changes, not better/worse or native-unit changes."}
 
     def recommend(self, year: int, weights: dict, excluded: list[str], limit: int) -> dict:
         self.year(year)
@@ -419,16 +478,44 @@ class DataService:
         self.select_factors(list(weights))
         if excluded:
             self.select_factors(excluded)
-        selected = [key for key, value in weights.items() if value > 0 and key not in excluded]
+        selected = [key for key in weights if key not in excluded]
         if not selected:
-            raise ValueError("At least one non-excluded factor must have positive weight.")
+            raise ValueError("At least one non-excluded factor must be selected.")
+        if any(not 1 <= weights[key] <= 5 for key in selected):
+            raise ValueError("Active priorities must be between 1 and 5, matching the frontend. For 50/30/20 use 5/3/2.")
         profiles = self.profiles([year], self.areas, selected)
-        eligible_count = sum(self.complete(profile, selected) for profile in profiles)
-        return unavailable(
-            "recommendations", year=year, weights=weights, excluded_factors=excluded, limit=limit,
-            eligible_area_count=eligible_count, excluded_incomplete_count=len(profiles) - eligible_count,
-            required_inputs=["factor option choices and any at_most user values", "approved preference-match and aggregation formula"],
-        )
+        used = {factor: weights[factor] for factor in selected}
+        total = sum(used.values())
+        effective = {factor: weight / total for factor, weight in used.items()}
+        ranked = []
+        distances = self.repository.frontend_distances()
+        incomplete = missing_distance = 0
+        for profile in profiles:
+            score = weighted_position_score({key: value["position"] for key, value in profile["factors"].items()}, used, selected)
+            if score is None:
+                incomplete += 1
+                continue
+            distance = number(distances.get(profile["sa2_code"]), "km_from_cbd")
+            if distance is None:
+                missing_distance += 1
+                continue
+            ranked.append({**profile, "recommendation_score": score, "km_from_cbd": distance,
+                           "contributing_factors": selected, "effective_weights": effective})
+        ranked.sort(key=lambda row: (-row["recommendation_score"], row["km_from_cbd"], row["sa2_code"]))
+        for rank, row in enumerate(ranked, 1):
+            row["rank"] = rank
+        return {"status": "ok", "year": year, "weights": weights, "weights_used": used,
+                "effective_weights": effective, "excluded_factors": excluded, "limit": limit,
+                "recommendations": ranked[:limit], "eligible_area_count": len(ranked),
+                "excluded_incomplete_count": incomplete, "excluded_missing_distance_count": missing_distance,
+                "methodology": {"source": "frontend/src/utils/liveabilityScore.js:calculateLiveabilityScore",
+                                "formula": "Math.round(sum(position * priority) / sum(priority))",
+                                "priority_range": [1, 5], "rounding": "half_towards_positive_infinity",
+                                "missing_data": "exclude_candidate_if_any_included_factor_missing",
+                                "tie_break": ["km_from_cbd", "sa2_code"],
+                                "distance_source": "core.area_data.get_area_records (same frontend metadata)",
+                                "semantics": "user_weighted_position_score"},
+                "warning": "Matches the approved frontend weighted-position formula for supplied priorities; not a universal livability score."}
 
     def similar(self, area: str, year: int, factors: list[str] | None, limit: int) -> dict:
         selected = self.select_factors(factors)
@@ -437,21 +524,42 @@ class DataService:
         reference_profile = next(profile for profile in profiles if profile["sa2_code"] == reference["sa2_code"])
         candidates = [profile for profile in profiles if profile["sa2_code"] != reference["sa2_code"]]
         complete_reference = self.complete(reference_profile, selected)
-        return unavailable(
-            "similar_areas", "The database reference does not define a similarity metric or weighting policy.",
-            reference_area=reference["name"], year=year, factors=selected, limit=limit,
-            reference_profile=reference_profile, reference_complete=complete_reference,
-            eligible_area_count=sum(self.complete(p, selected) for p in candidates) if complete_reference else 0,
-        )
+        eligible = [profile for profile in candidates if self.complete(profile, selected)]
+        matches = []
+        if complete_reference:
+            for profile in eligible:
+                distance = math.sqrt(math.fsum(
+                    (profile["factors"][factor]["position"] - reference_profile["factors"][factor]["position"]) ** 2
+                    for factor in selected
+                ))
+                matches.append({**profile, "distance": distance})
+            matches.sort(key=lambda profile: (profile["distance"], profile["sa2_code"]))
+        return {
+            "reference_area": reference["name"], "sa2_code": reference["sa2_code"], "year": year,
+            "factors": selected, "factors_used": selected, "limit": limit, "similar_areas": matches[:limit],
+            "reference_profile": reference_profile, "reference_complete": complete_reference,
+            "status": "ok" if complete_reference else "insufficient_reference_data",
+            "eligible_area_count": len(eligible) if complete_reference else 0,
+            "excluded_incomplete_count": len(candidates) - len(eligible),
+            "methodology": {"metric": "euclidean", "weighting": "equal", "scaling": "none",
+                            "input_range": [0, 100], "lower_distance_means": "more_similar",
+                            "tie_break": "sa2_code"},
+            "value_semantics": "neutral_position", "is_preference_ranking": False,
+        }
 
     def metadata(self, query_type: str | None) -> dict:
         result = {}
-        requested = METADATA_QUERIES if query_type is None else {query_type}
+        requested = METADATA_QUERIES if query_type is None else {METADATA_ALIASES.get(query_type, query_type)}
+        if "position_semantics" in requested:
+            result["position_semantics"] = {"range": [0, 100], "meaning": "neutral_relative_axis", "higher_is_better": False, "factor_definitions": self.factors}
+        if "methodology" in requested:
+            result["methodology"] = {"recommendation": "Math.round(sum(position * priority) / sum(priority)); explicit priorities 1..5", "similarity": "Euclidean distance on selected positions", "overall_score": None}
         if "available_years" in requested:
             result["available_years"] = sorted(self.year_lookup)
             result["timeline"] = self.years
         if "available_factors" in requested:
             result["available_factors"] = [row["code"] for row in self.factors if row["is_active"]]
+            result["position_factors"] = [key for key in result["available_factors"] if key in POSITION_FACTORS]
             result["factor_definitions"] = self.factors
             result["factor_aliases"] = dict(FACTOR_ALIASES)
         if "geographic_scope" in requested:
@@ -497,5 +605,5 @@ class DataService:
             if len({row["preference_set_id"] for row in defaults}) > 1:
                 raise DataIntegrityError("Multiple default preference sets were returned.")
             result["preference_config"] = {"options": options, "default_preferences": defaults,
-                                            "methodology_status": "unavailable"}
+                                            "methodology_status": "frontend_weighted_positions", "defaults_applied_automatically": False}
         return result

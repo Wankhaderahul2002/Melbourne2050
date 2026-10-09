@@ -54,6 +54,9 @@ def reply(*calls, text: str = "", interaction_id: str = "interaction-1") -> NS:
 
 
 class ChatServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch("ai_assistant.functions.validate_supported_year"))
+
     def client(self, *responses) -> Mock:
         client = Mock()
         client.interactions.create.side_effect = list(responses)
@@ -87,7 +90,8 @@ class ChatServiceTests(unittest.TestCase):
         self.assertEqual(second.interactions.create.call_args_list[0].kwargs["previous_interaction_id"], "final-1")
         evidence = json.loads(second.interactions.create.call_args.kwargs["input"][0]["result"][0]["text"])
         self.assertEqual(evidence["pending_actions"][0]["parameters"]["area"], "Clayton")
-        self.assertIsNone(evidence["selected_area"])
+        self.assertEqual(evidence["selected_area"], "Clayton")
+        self.assertEqual(evidence["state_source"], "server_requested")
         self.assertEqual(updated["previous_interaction_id"], "final-2")
         self.assertEqual(state["previous_interaction_id"], "final-1")
 
@@ -102,8 +106,40 @@ class ChatServiceTests(unittest.TestCase):
             snapshot = get_ui_state()
             snapshot["selected_area"] = "changed"
             self.assertEqual(get_ui_state()["selected_area"], "Alpha")
-        with self.assertRaises(NotImplementedError):
-            get_ui_state()
+        self.assertIsNone(get_ui_state()["selected_area"])
+
+    def test_reset_clears_requested_state_without_claiming_frontend_execution(self):
+        state = {"ui_state": {"selected_area": "Beta", "sa2_code": "100000003", "year": 2042, "active_factors": ["housing"]},
+                 "previous_recommendations": [{"area": "Beta"}]}
+        result, updated = service.chat("Reset the map", state, self.client(reply(call("reset_view", {})), reply(text="Reset requested.")))
+        with use_context(updated):
+            snapshot = get_ui_state()
+        self.assertIsNone(snapshot["selected_area"])
+        self.assertIsNone(snapshot["year"])
+        self.assertEqual(snapshot["active_factors"], [])
+        self.assertEqual(snapshot["state_source"], "server_requested")
+        self.assertEqual(snapshot["reported_ui_state"], {})
+        self.assertEqual(result["actions"][0]["action"], "reset_view")
+        self.assertEqual(state["ui_state"]["selected_area"], "Beta")
+
+    def test_show_top_result_is_split_into_data_and_allowlisted_action(self):
+        ranking = {"year": 2042, "factor": "transport", "areas": [], "semantics": "highest_position"}
+        action = {"type": "ui_action", "action": "show_top_areas", "parameters": {"year": 2042, "factor": "transport", "limit": 5}}
+        client = self.client(reply(call("show_top_areas", {"year": 2042, "factor": "transport"})), reply(text="Display requested."))
+        with patch("ai_assistant.functions.get_top_areas", return_value=ranking):
+            result, state = service.chat("Show highest transport positions", client=client)
+        self.assertEqual(result["actions"], [action])
+        self.assertEqual(result["data"], [{"function": "show_top_areas", "result": ranking}])
+        self.assertEqual(state["requested_ui_state"]["year"], 2042)
+
+    def test_reset_is_available_during_pending_area_clarification(self):
+        state = {"area_clarification": self.ambiguity(), "ui_state": {"year": 2042}}
+        result, updated = service.chat("Reset the map", state, self.client(
+            reply(call("reset_view", {})), reply(text="Reset requested.")))
+        self.assertEqual(result["actions"][0]["action"], "reset_view")
+        self.assertNotIn("area_clarification", updated)
+        self.assertIsNone(updated["requested_ui_state"]["year"])
+        self.assertIn("area_clarification", state)
 
     def test_errors_are_returned_to_gemini_with_call_ids(self) -> None:
         client = self.client(reply(
@@ -244,6 +280,7 @@ class ChatHTTPTests(SimpleTestCase):
     def setUp(self) -> None:
         cache.clear()
         self.client = Client()
+        self.enterContext(patch("ai_assistant.functions.validate_supported_year"))
 
     def post(self, payload):
         return self.client.post("/api/ai/chat/", data=json.dumps(payload), content_type="application/json")
@@ -374,6 +411,18 @@ class ChatHTTPTests(SimpleTestCase):
             self.assertEqual(run.call_args.args[1], {})
             self.post({"message": "Start again", "reset_context": True})
             self.assertEqual(run.call_args.args[1], {})
+
+    def test_frontend_snapshot_supersedes_requested_state(self):
+        def respond(message, state):
+            updated = {**state, "requested_ui_state": {"year": 2042}, "pending_actions": [{"action": "set_year"}]}
+            return {"message": "ok", "actions": [], "data": None}, updated
+        with patch.object(views, "chat", side_effect=respond) as run:
+            self.post({"message": "Show 2042"})
+            self.post({"message": "What is selected?", "ui_state": {"year": 2026}})
+        received = run.call_args.args[1]
+        self.assertNotIn("requested_ui_state", received)
+        self.assertEqual(received["ui_state"], {"year": 2026})
+        self.assertEqual(received["pending_actions"], [])
 
     def test_api_and_unexpected_errors_do_not_expose_secrets(self) -> None:
         from django.db import OperationalError

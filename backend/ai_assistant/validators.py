@@ -3,9 +3,9 @@
 import math
 
 if __package__:
-    from .constants import FACTOR_ALIASES, MAX_YEAR, MIN_YEAR, SUPPORTED_FACTORS
+    from .constants import FACTOR_ALIASES, MAX_YEAR, MIN_YEAR, SUPPORTED_FACTORS, MAX_LIMIT
 else:
-    from constants import FACTOR_ALIASES, MAX_YEAR, MIN_YEAR, SUPPORTED_FACTORS
+    from constants import FACTOR_ALIASES, MAX_YEAR, MIN_YEAR, SUPPORTED_FACTORS, MAX_LIMIT
 
 
 def validate_non_empty_string(value: str, name: str) -> None:
@@ -45,8 +45,8 @@ def validate_factors(factors: list[str] | None) -> None:
 
 def validate_limit(limit: int) -> None:
     """Require a positive integer result limit, excluding booleans."""
-    if type(limit) is not int or limit <= 0:
-        raise ValueError("limit must be a positive integer.")
+    if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
+        raise ValueError(f"limit must be an integer between 1 and {MAX_LIMIT}.")
 
 
 def validate_ui_action(value: dict, tool_name: str | None = None) -> None:

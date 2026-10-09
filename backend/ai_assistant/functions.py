@@ -1,19 +1,19 @@
-"""Validated iteration 3 tools with isolated, explicitly enabled database execution.
+"""Validated iteration 3 tools using the existing read-only Django repository.
 
 UI builders describe actions only. Positions are neutral, not higher-is-better
-scores. Missing preference/similarity methodology is reported explicitly.
+scores. Recommendations use the active frontend formula; similarity is Euclidean.
 """
 
 if __package__:
-    from .data_service import DataService, area_scores_from_view, canonical, require_area
-    from .constants import METADATA_QUERIES
+    from .data_service import DataService, area_scores_from_view, canonical, require_area, validate_supported_year, active_position_factors
+    from .constants import METADATA_QUERIES, MAX_COMPARISON_AREAS
     from .validators import (
         validate_constraints, validate_factor, validate_factors, validate_limit,
         validate_non_empty_string, validate_weights, validate_year,
     )
 else:
-    from data_service import DataService, area_scores_from_view, canonical, require_area
-    from constants import METADATA_QUERIES
+    from data_service import DataService, area_scores_from_view, canonical, require_area, validate_supported_year, active_position_factors
+    from constants import METADATA_QUERIES, MAX_COMPARISON_AREAS
     from validators import (
         validate_constraints, validate_factor, validate_factors, validate_limit,
         validate_non_empty_string, validate_weights, validate_year,
@@ -43,8 +43,8 @@ def compare_areas(areas: list[str], year: int, factors: list[str] | None = None)
     value_semantics}. Optional factors limit the comparison, with schools mapped
     to education. All identifiers must resolve to distinct supported areas.
     """
-    if not isinstance(areas, list) or len(areas) < 2:
-        raise ValueError("areas must be a list of at least two area names.")
+    if not isinstance(areas, list) or not 2 <= len(areas) <= MAX_COMPARISON_AREAS:
+        raise ValueError("areas must contain between 2 and 20 area names or SA2 codes.")
     for area in areas:
         validate_non_empty_string(area, "area")
     if len({area.strip().casefold() for area in areas}) < 2:
@@ -103,8 +103,8 @@ def get_change_rankings(
     Return: {start_year, end_year, factor, direction, areas: [{area, sa2_code,
     start_position, end_position, position_change, start, end}], value_semantics,
     excluded_incomplete_count, warning}. Areas missing either endpoint are excluded.
-    improvement/decline or factor=None return an explicit methodology_unavailable
-    status because neutral-axis movement is not itself improvement or decline.
+    improvement/decline alias numeric increase/decrease. factor=None returns
+    methodology_unavailable; no universal improvement is inferred.
     """
     validate_year(start_year, "start_year")
     validate_year(end_year, "end_year")
@@ -121,13 +121,11 @@ def recommend_areas(
     year: int, weights: dict[str, float],
     excluded_factors: list[str] | None = None, limit: int = 5,
 ) -> dict:
-    """Prepare complete candidate profiles and report missing recommendation methodology.
+    """Rank areas using the active frontend weighted-position formula (priorities 1..5).
 
-    Return: {year, weights, excluded_factors, limit, recommendations: [], status:
-    methodology_unavailable, reason, eligible_area_count, excluded_incomplete_count,
-    required_inputs}. No current formula or target choices were supplied. Positive
-    non-excluded weights select required factors; incomplete profiles are excluded.
-    Neither Gemini nor this function invents a matching formula or ranking.
+    Return weights_used, effective_weights, recommendations and methodology.
+    Exclusions do not contribute; incomplete candidates are excluded. Rounding
+    matches frontend Math.round. This is not a universal livability score.
     """
     validate_year(year)
     validate_weights(weights)
@@ -142,12 +140,10 @@ def recommend_areas(
 def find_similar_areas(
     area: str, year: int, factors: list[str] | None = None, limit: int = 5,
 ) -> dict:
-    """Prepare reference/candidate evidence without inventing a similarity metric.
+    """Rank candidates by Euclidean distance over selected 0..100 positions.
 
-    Return: {reference_area, year, factors, limit, similar_areas: [], status:
-    methodology_unavailable, reason, reference_profile, reference_complete,
-    eligible_area_count}. The reference itself is excluded from candidates;
-    incomplete profiles cannot qualify.
+    Exclude the reference and incomplete candidates. Lower distance means more
+    similar, not better. Return factors_used, distances, quality and methodology.
     """
     validate_non_empty_string(area, "area")
     validate_year(year)
@@ -162,8 +158,8 @@ def get_data_metadata(query_type: str | None = None) -> dict:
     Return all metadata or the selected section: available_years/timeline,
     available_factors/factor_definitions/factor_aliases, geographic_scope,
     areas, data_availability, preference_config. No row counts or default
-    choices are fabricated. Active climate without options remains visible in
-    metadata; has_options distinguishes it from usable preference controls.
+    choices are fabricated. position_factors lists active factors exposed by the
+    verified view, separately from legacy metadata such as climate.
     """
     if query_type is not None:
         validate_non_empty_string(query_type, "query_type")
@@ -199,11 +195,11 @@ def select_area(area: str | None = None, sa2_code: str | None = None) -> dict:
 
 
 def set_year(year: int) -> dict:
-    """Build a displayed-year request without claiming data is available.
+    """Build a displayed-year request after validating timeline_year.
 
     Return: {"type": "ui_action", "action": "set_year", "parameters": {"year": int}}.
     """
-    validate_year(year)
+    validate_supported_year(year)
     return {"type": "ui_action", "action": "set_year", "parameters": {"year": year}}
 
 
@@ -215,31 +211,35 @@ def set_active_factors(factors: list[str]) -> dict:
     """
     if factors is None:
         raise ValueError("factors must be a list of factor names.")
-    validate_factors(factors)
+    if not isinstance(factors, list):
+        raise ValueError("factors must be a list.")
+    for factor in factors:
+        validate_non_empty_string(factor, "factor")
+        validate_factor(factor)
+    selected = list(dict.fromkeys(canonical(factor) for factor in factors))
+    if selected and set(selected) - set(active_position_factors()):
+        raise ValueError("One or more factors are not active in the database's Iteration 3 positions.")
     return {
         "type": "ui_action", "action": "set_active_factors",
-        "parameters": {"factors": [canonical(factor) for factor in factors]},
+        "parameters": {"factors": selected},
     }
 
 
 def show_top_areas(year: int, factor: str | None = None, limit: int = 5) -> dict:
-    """Request display of top areas; pair with get_top_areas for actual ranking.
+    """Calculate and request display of the highest numeric factor positions.
 
-    Return: {"type": "ui_action", "action": "show_top_areas",
-    "parameters": {"year": int, "factor": str | None, "limit": int}}.
-    This builder neither calculates rankings nor executes frontend actions.
+    Return {data: ranking, actions: [action]}; factor=None returns no action.
+    Delegates calculation to get_top_areas and never executes frontend actions.
     """
-    validate_year(year)
-    validate_factor(factor)
-    validate_limit(limit)
-    return {
-        "type": "ui_action", "action": "show_top_areas",
-        "parameters": {"year": year, "factor": canonical(factor) if factor else None, "limit": limit},
-    }
+    ranking = get_top_areas(year, factor, limit)
+    action = {"type": "ui_action", "action": "show_top_areas",
+              "parameters": {"year": year, "factor": canonical(factor) if factor else None, "limit": limit}}
+    return {"data": ranking, "actions": [] if ranking.get("status") == "methodology_unavailable" else [action]}
+
 
 
 def reset_view() -> dict:
-    """Return {"type": "ui_action", "action": "reset_view", "parameters": {}}."""
+    """Request reset; chat context clears selection/factors and awaits reported year."""
     return {"type": "ui_action", "action": "reset_view", "parameters": {}}
 
 
@@ -248,7 +248,7 @@ def get_ui_state() -> dict:
 
     Return: {selected_area, sa2_code, year, active_factors, state_source,
     previous_recommendations, pending_actions}. Unknown values are null.
-    Requires the chat service's frontend/session-state context.
+    Without chat context, unknown fields stay null. No global state is invented.
     """
     if __package__:
         from .context import get_ui_state as read_state

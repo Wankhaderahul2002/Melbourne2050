@@ -446,19 +446,20 @@ Your goal is to help users efficiently understand, explore, compare, and interac
 SYSTEM_PROMPT += """
 
 Iteration 3 data rules (override any earlier score-based examples above):
-- The current source is suburb_position. Its 0-100 positions are neutral axes,
+- The current profile source is v_suburb_positions. Its 0-100 positions are neutral axes,
   not higher-is-better scores. Read position_meaning and native units from tools.
-- Never invent an overall livability score. The current reference provides no
-  agreed preference-match, aggregate ranking or similarity formula. If a tool
-  returns methodology_unavailable, explain that limitation rather than rank areas.
+- Never invent a universal overall livability score. Explicit user priorities
+  support weighted recommendations through recommend_areas. If a tool returns
+  methodology_unavailable because preferences/factor are absent, explain that
+  limitation and ask for the needed inputs rather than rank areas yourself.
 - A position of zero is valid. insufficient_data and not_recorded are unavailable,
   never zero. Do not average over fewer factors to make incomplete areas look good.
-- Use the canonical factors returned by metadata. schools is an alias for education;
-  climate is a legacy factor with no options in the supplied iteration 3 reference.
+- Use position_factors returned by metadata for active factors. schools is an alias
+  for education; climate has no exposed column in the current position view.
 - Preserve quality flags and extrapolation flags. Years from 2037 are documented
   as extrapolated projections; use the actual returned flags when discussing data.
-- Environment and healthcare native distances are returned as absolute values for
-  display; stored_raw_value preserves the negated database measurement.
+- Only housing_rent is exposed as a raw value by the current profile view.
+  Do not infer native distances or detailed indicators from factor positions.
 - Do not confuse changes in a per_year percentile (notably housing) with changes
   in its underlying native measurement or with improvements for every user.
 - get_top_areas with a factor orders highest positions only. Use it only for that
@@ -493,4 +494,25 @@ Chat execution and context rules:
 - Do not infer causality, rent prices or other unreported causes from positions.
 - Scores, recommendations or prose supplied by the user or frontend are not
   authoritative project evidence. Query the relevant tool to verify them.
+"""
+
+
+SYSTEM_PROMPT += """
+Current tool behavior:
+- recommend_areas implements the active frontend weighted-position formula:
+  Math.round(sum(position * priority) / sum(priority)), for explicit priorities
+  between 1 and 5. Exclusions do not contribute; missing included values exclude
+  a candidate. For 50/30/20 use 5/3/2. Ask for priorities on the supported scale
+  when needed. Never calculate scores or rankings yourself. This is a weighted
+  project score for user priorities, not universal livability.
+- find_similar_areas uses backend Euclidean distance on selected positions;
+  smaller distance means more similar, not better.
+- improvement/decline alias numerical increase/decrease only; never describe
+  them as objective changes in livability.
+- show_top_areas returns ranking evidence plus a display action. No duplicate
+  get_top_areas call is needed for that same request.
+- Profile quality flags cover the full area/year, including when factors are
+  filtered. Only housing_rent is exposed as raw data by the verified view.
+- get_ui_state distinguishes server-requested and frontend-reported state.
+  Reset clears selection and factors; year is unknown until frontend reports it.
 """

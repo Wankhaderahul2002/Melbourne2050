@@ -942,56 +942,50 @@ python -m ai_assistant.test_get_area_scores_rds --run-on-ec2
 The test selects a real SA2 with a 2042 view row and verifies the transformed
 response against that row. It is not run locally.
 
-Other query plans read documented columns in `timeline_year`, `suburb`, `region`,
-`factor`, `factor_option`, `position_method`, `suburb_position`, `preference_set`
-and `preference_weight`. The reference names views but does not specify their
-columns or definitions, so the repository uses explicit joins against documented
-base tables. It does not guess view fields or join iteration 2 saved results into
-iteration 3 observations. No assistant query writes data or runs migrations.
+All multi-area profiles now use batched `v_suburb_positions` queries with bound
+canonical codes and years. Identity resolution uses the same view. Authored
+metadata still uses the existing documented `timeline_year`, `factor`,
+`factor_option`, `position_method`, `suburb_position`, `preference_set` and
+`preference_weight` tables. No detail-view fields or Iteration 2 scores are assumed.
+No data function writes to the database or runs migrations.
 
 Response semantics:
 
-- `get_area_scores` returns canonical identity, location, year, `overall_score: null`,
-  seven factors with nullable `position`, and `data_quality` preserving
-  `factors_available`, `factors_missing`, `any_extrapolated` and `any_estimated`.
-  Housing alone has `raw_value` from `housing_rent`. No other indicators or
-  explanation metadata are invented. `value_semantics` is `neutral_position`.
-- Zero is a valid position; nulls remain null. Other tools using base-table profiles
-  preserve a stored `insufficient_data` status.
-  A completely absent row is distinguished as `not_recorded` with null values.
-  Inconsistent availability/position values and duplicate fact rows raise
-  `DataIntegrityError`; there is no MAX aggregation to hide inconsistent facts.
-- Healthcare and environment distances are displayed as absolute values. The
-  stored negated value and the database unit remain available for provenance.
-- `compare_areas`, `get_area_timeseries` and `search_areas` operate on neutral
-  positions. Search thresholds are inclusive 0–100 position bounds, not native
-  rent budgets. Every selected or constrained factor must be available to match.
-- `get_top_areas(factor=...)` orders **highest axis positions**, explicitly not
-  best places to live. Ties use SA2 code only for stable display order.
-  `get_change_rankings` supports explicit `increase`/`decrease` directions for
-  signed position differences, excluding areas missing either endpoint. Changes
-  in per-year percentile rank must not be described as native-unit improvements.
-- Overall rankings, `improvement`/`decline` claims, recommendations and similarity
-  rankings return `status="methodology_unavailable"` with a reason and no invented
-  ranking. Recommendation and similarity candidate validation/eligibility is
-  implemented. Completing numerical ranking additionally requires the approved
-  preference-match/aggregation and similarity formulas; weights alone do not
-  specify `closest` targets or `at_most` budgets. The reference does not supply
-  these formulas. Existing iteration 2 weighted averages are not reused.
-- Input weights remain relative non-negative priorities; they are not inserted
-  into `preference_weight`. Stored default weights exposed as metadata retain
-  the documented 1–5 scale. Authored defaults are not silently applied to a user.
-- Metadata sections are `available_years`, `available_factors`, `geographic_scope`,
-  `areas`, `data_availability` and `preference_config`. Passing no section returns
-  all. Actual years and areas come from rows, not fixed counts. `climate` remains
-  visible as active metadata without options; default profiles use active factors
-  that have configured options. `schools` is an assistant alias for `education`.
-- Bad inputs/unknown or ambiguous areas raise `ValueError`. Adapter failures are
-  sanitised as `DataAccessError`, rather than exposing SQL, endpoints or credentials.
-  Database data that violates the contract raises `DataIntegrityError`.
-- UI actions remain structured requests for the frontend. `get_ui_state` reads
-  the chat request's frontend-reported snapshot and session context; no UI state
-  table or confirmed frontend execution is assumed.
+- `get_area_scores` keeps canonical identity, location, year, `overall_score: null`,
+  seven nullable factor positions and full `data_quality`. Housing alone exposes
+  `raw_value` from `housing_rent`; no unexposed raw indicators are inferred.
+- Compare/search/ranking profiles share that transformation. Quality aggregates
+  still cover the full area/year when factor subsets are returned. Zero is valid;
+  nulls remain null. A wholly absent timeline observation has `not_recorded`
+  availability and unknown quality flags, not false flags or invented zero values.
+- `compare_areas` returns all resolved areas or a structured ambiguity outcome.
+  Timeseries uses actual timeline years, chronological order and projection flags.
+- Search thresholds remain inclusive 0?100 position bounds, not native-unit budgets.
+  Every selected/constrained factor must be available. Ordering is by SA2 code.
+- `get_top_areas(factor=...)` orders highest numeric positions with stable SA2 ties.
+  Missing factor returns `methodology_unavailable`, never an implicit preference.
+- Change rankings calculate `delta = end_position - start_position`, excluding
+  missing endpoints. `improvement`/`decline` alias numerical increase/decrease and
+  carry neutral semantics; percentile changes are not native-unit improvements.
+- Recommendations implement the actively used frontend `calculateLiveabilityScore`:
+  `Math.round(sum(position * priority) / sum(priority))`, included priorities 1?5.
+  Exclusions do not contribute; missing included factors exclude the candidate.
+  Return `recommendation_score`, effective weights, ranks and methodology. The
+  existing authored frontend CBD metadata is reused for eligibility/tie ordering.
+- Similarity uses equal-weight Euclidean distance on selected positions, excluding
+  the reference and incomplete candidates. Lower distance means more similar,
+  not better. An incomplete reference returns no matches and an explicit status.
+- Metadata includes DB years/projection flags, factor definitions, aliases,
+  `position_semantics` and methodology. `position_factors` distinguishes usable
+  active view keys from legacy metadata. Stored defaults are never silently used.
+- Data access and integrity errors remain sanitised. Area ambiguity is returned
+  conversationally through the dispatcher and service; Gemini cannot choose a match.
+- UI actions remain allowlisted requests. `show_top_areas` returns both evidence
+  and an action; the service preserves the public HTTP envelope. Session context
+  distinguishes requested state from frontend confirmation and supports reset.
+
+See [the implementation/deployment report](ai-assistant-release.md) for the exact
+formula source, parity tests, API details, copy manifest and individual EC2 tests.
 
 Offline validation from the repository root:
 
