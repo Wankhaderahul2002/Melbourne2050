@@ -446,7 +446,14 @@ class ChatHTTPTests(SimpleTestCase):
         self.assertEqual(responses[-1].status_code, 429)
 
 
+class FakeAPITimeoutError(RuntimeError):
+    """Stand-in for SDK-independent retry tests; the real type is tested separately."""
+
+
 class GeminiRetryTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(service, "GEMINI_TIMEOUT_ERRORS", (FakeAPITimeoutError,)))
+
     def failure(self, status):
         error = RuntimeError("SECRET upstream response")
         error.status_code = status
@@ -464,32 +471,54 @@ class GeminiRetryTests(unittest.TestCase):
             self.assertEqual(client.interactions.create.call_args_list[0], client.interactions.create.call_args_list[1])
 
     def test_exhaustion_stops_after_three_total_attempts(self) -> None:
-        client = Mock()
-        client.interactions.create.side_effect = self.failure(503)
-        with patch.object(service.time, "sleep") as sleep, self.assertRaises(service.ChatError) as caught:
-            service.create_interaction(client, input="hello")
-        self.assertEqual(client.interactions.create.call_count, 3)
-        self.assertEqual([item.args[0] for item in sleep.call_args_list], [0.5, 1.0])
-        self.assertEqual(caught.exception.status, 503)
-        self.assertNotIn("SECRET", str(caught.exception))
+        for error in (self.failure(429), self.failure(503), FakeAPITimeoutError("SECRET timeout")):
+            client = Mock()
+            client.interactions.create.side_effect = error
+            with self.subTest(error=type(error).__name__, status=getattr(error, "status_code", None)), patch.object(
+                service.time, "sleep"
+            ) as sleep, self.assertRaises(service.ChatError) as caught:
+                service.create_interaction(client, input="hello")
+            self.assertEqual(client.interactions.create.call_count, 3)
+            self.assertEqual([item.args[0] for item in sleep.call_args_list], [0.5, 1.0])
+            self.assertEqual(caught.exception.status, 503)
+            self.assertEqual(caught.exception.code, "gemini_unavailable")
+            self.assertNotIn("SECRET", str(caught.exception))
+            self.assertTrue(caught.exception.__suppress_context__)
+
+    def test_api_timeout_retries_with_or_without_preceding_429(self) -> None:
+        for preceding in ([], [self.failure(429)]):
+            client = Mock()
+            response = reply(text="ok")
+            client.interactions.create.side_effect = preceding + [FakeAPITimeoutError("SECRET timeout"), response]
+            with self.subTest(preceding_429=bool(preceding)), patch.object(service.time, "sleep") as sleep:
+                self.assertIs(service.create_interaction(client, input="hello", timeout=90), response)
+            self.assertEqual(client.interactions.create.call_count, len(preceding) + 2)
+            self.assertEqual([item.args[0] for item in sleep.call_args_list], [0.5, 1.0] if preceding else [0.5])
+            for call_args in client.interactions.create.call_args_list:
+                self.assertEqual(call_args.kwargs, {"input": "hello", "timeout": 90})
 
     def test_permanent_and_statusless_failures_are_not_retried(self) -> None:
         for status in (400, 401, 403, 404, 408, 409, 501, None):
             client = Mock()
             client.interactions.create.side_effect = self.failure(status)
-            with self.subTest(status=status), patch.object(service.time, "sleep") as sleep, self.assertRaises(service.ChatError):
+            with self.subTest(status=status), patch.object(service.time, "sleep") as sleep, self.assertRaises(service.ChatError) as caught:
                 service.create_interaction(client, input="hello")
             client.interactions.create.assert_called_once()
             sleep.assert_not_called()
+            self.assertEqual(caught.exception.status, 502)
+            self.assertNotIn("SECRET", str(caught.exception))
 
     def test_retry_after_tool_execution_does_not_repeat_action(self) -> None:
         client = Mock()
-        client.interactions.create.side_effect = [reply(call("reset_view", {})), self.failure(503), reply(text="Reset requested.")]
+        client.interactions.create.side_effect = [reply(call("reset_view", {})), self.failure(429),
+                                                   FakeAPITimeoutError("SECRET timeout"), reply(text="Reset requested.")]
         with patch.object(service.time, "sleep"), patch.object(service, "execute_function", wraps=service.execute_function) as execute:
             result, state = service.chat("Reset the view", client=client)
         execute.assert_called_once_with("reset_view", {})
         self.assertEqual(len(result["actions"]), 1)
         self.assertEqual(len(state["pending_actions"]), 1)
+        self.assertEqual(client.interactions.create.call_count, 4)
+        self.assertTrue(all(item.kwargs["timeout"] == 90 for item in client.interactions.create.call_args_list))
 
 
 class DjangoExecutorTests(unittest.TestCase):

@@ -7,6 +7,14 @@ import re
 import time
 from typing import Any
 
+try:
+    from google.genai._gaos.lib.compat_errors import APITimeoutError
+except ImportError:
+    # Keep offline tests and Django imports usable without the optional SDK.
+    GEMINI_TIMEOUT_ERRORS = ()
+else:
+    GEMINI_TIMEOUT_ERRORS = (APITimeoutError,)
+
 from .context import use_context, apply_ui_action
 from .dispatcher import FUNCTION_HANDLERS, execute_function
 from .data_service import AreaResolutionError
@@ -35,7 +43,9 @@ def create_interaction(client: Any, **kwargs: Any) -> Any:
                 print("GEMINI ERROR TYPE:", type(exc).__name__)
                 print("GEMINI ERROR STATUS:", repr(status))
                 print("GEMINI ERROR:", repr(exc))
-            transient = type(status) is int and status in GEMINI_RETRY_STATUSES
+            transient = isinstance(exc, GEMINI_TIMEOUT_ERRORS) or (
+                type(status) is int and status in GEMINI_RETRY_STATUSES
+            )
             if transient and attempt + 1 < GEMINI_MAX_ATTEMPTS:
                 time.sleep(0.5 * 2 ** attempt)
                 continue
@@ -133,7 +143,7 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
             kwargs = {
                 "model": os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
                 "input": next_input, "tools": TOOLS, "store": True,
-                "system_instruction": SYSTEM_PROMPT, "timeout": 30,
+                "system_instruction": SYSTEM_PROMPT, "timeout": 90,
             }
             if previous_id:
                 kwargs["previous_interaction_id"] = previous_id
