@@ -31,7 +31,6 @@ from .liveability_v2_service import (
 )
 from .liveability_v3_content import (
     LIVEABILITY_V3_FACTOR_KEYS,
-    LIVEABILITY_V3_INFO,
     LiveabilityV3ContentError,
     get_liveability_v3_config as get_liveability_v3_static_config,
 )
@@ -65,6 +64,118 @@ MOCK_V2_DB_FACTOR_SCORES = {
     "schools": Decimal("71.2"),
     "green_space": Decimal("83.4"),
 }
+
+EXPECTED_LIVEABILITY_V3_INFO = {
+    "title": "Map Guide",
+    "subtitle": "Find an area that fits what matters to you.",
+    "getting_started": {
+        "title": "Start here",
+        "steps": [
+            {
+                "key": "choose_factors",
+                "title": "Choose what matters",
+                "description": "Select the liveability factors you care about.",
+            },
+            {
+                "key": "set_preferences",
+                "title": "Tell us what suits you",
+                "description": (
+                    "Adjust your preferences, importance and optional limits."
+                ),
+            },
+            {
+                "key": "explore_results",
+                "title": "Explore your matches",
+                "description": (
+                    "Use the map, Top 5 and Compare Areas to explore your results."
+                ),
+            },
+        ],
+    },
+    "map_guide": {
+        "title": "Reading the map",
+        "states": [
+            {
+                "key": "excluded",
+                "label": "Outside preferred range",
+                "description": (
+                    "This area falls outside one of your optional limits and is "
+                    "excluded from your ranking."
+                ),
+            },
+            {
+                "key": "no_data",
+                "label": "No Data",
+                "description": (
+                    "Required information is unavailable, so a personalised result "
+                    "cannot be calculated."
+                ),
+            },
+            {
+                "key": "recommended",
+                "label": "Recommended",
+                "description": "One of your Top 5 highest-ranked matches.",
+            },
+        ],
+    },
+    "match_explainer": {
+        "title": "What does match mean?",
+        "summary": "A higher match means an area is closer to what you selected.",
+        "details": [
+            "Each selected factor is compared with your preference.",
+            (
+                "Importance controls how strongly each factor contributes to your "
+                "personalised liveability result."
+            ),
+            "No Data is not treated as zero and does not reduce an area's score.",
+        ],
+    },
+    "future_projection": {
+        "title": "Future projections",
+        "summary": (
+            "Future results are projections based on available data and assumptions. "
+            "They are not guaranteed outcomes."
+        ),
+    },
+    "factors": [
+        {
+            "key": "population",
+            "label": "Population",
+            "description": "How dense you prefer an area to be.",
+        },
+        {
+            "key": "housing",
+            "label": "Housing",
+            "description": "How well weekly rent fits your preferred budget.",
+        },
+        {
+            "key": "environment",
+            "label": "Environment",
+            "description": "How close you prefer to be to the beach.",
+        },
+        {
+            "key": "green_space",
+            "label": "Green Space",
+            "description": "How much nearby green space you prefer.",
+        },
+        {
+            "key": "education",
+            "label": "Education",
+            "description": "How much access to nearby schools you prefer.",
+        },
+        {
+            "key": "healthcare",
+            "label": "Healthcare",
+            "description": "How close you prefer to be to a hospital.",
+        },
+        {
+            "key": "transport",
+            "label": "Transport",
+            "description": "How much public transport access you prefer.",
+        },
+    ],
+}
+
 
 def to_float_or_none(score):
     if score is None:
@@ -1856,47 +1967,32 @@ class LiveabilityV3ApiTests(APISimpleTestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data["success"])
-        self.assertEqual(response.data["data"], LIVEABILITY_V3_INFO)
+        self.assertEqual(response.data["data"], EXPECTED_LIVEABILITY_V3_INFO)
 
-    def test_v3_info_uses_i3_sections_and_factor_names(self):
+    def test_v3_info_contract_keys_and_ordered_collections(self):
         data = self.client.get(reverse("liveability-v3-info")).data["data"]
 
         self.assertEqual(
-            data["sections"],
+            list(data),
             [
-                {
-                    "key": "getting_started",
-                    "title": "Getting Started",
-                    "order": 1,
-                    "content": [
-                        "Choose preferences for the liveability factors that matter to you.",
-                        "Use Find My Fit to set optional must-haves and tune importance.",
-                        "Explore the map, Top 5 areas and area comparison.",
-                    ],
-                },
-                {
-                    "key": "how_results_work",
-                    "title": "How Results Work",
-                    "order": 2,
-                    "content": [
-                        (
-                            "Position is a neutral 0-100 location on a factor "
-                            "range, not a universal score."
-                        ),
-                        (
-                            "Match describes how well an area's position fits "
-                            "your selected preference."
-                        ),
-                        (
-                            "Importance controls how strongly each selected "
-                            "factor contributes to your personalised result."
-                        ),
-                        "No Data is unavailable information and is never treated as zero.",
-                        "Future values are projections, not guaranteed outcomes.",
-                    ],
-                },
+                "title",
+                "subtitle",
+                "getting_started",
+                "map_guide",
+                "match_explainer",
+                "future_projection",
+                "factors",
             ],
         )
+        self.assertEqual(
+            [step["key"] for step in data["getting_started"]["steps"]],
+            ["choose_factors", "set_preferences", "explore_results"],
+        )
+        self.assertEqual(
+            [state["key"] for state in data["map_guide"]["states"]],
+            ["excluded", "no_data", "recommended"],
+        )
+        self.assertEqual(len(data["match_explainer"]["details"]), 3)
         self.assertEqual(
             [factor["key"] for factor in data["factors"]],
             list(LIVEABILITY_V3_FACTOR_KEYS),
