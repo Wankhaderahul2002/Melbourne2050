@@ -1242,7 +1242,8 @@ onMounted(async () => {
       </div>
 
       <div v-if="guideOpen" class="overlay-guide-panel">
-        <LiveabilityGuide :year="activeYear" :info="guideInfo" :error="guideInfoError" @close=" guideOpen = false" />
+        <LiveabilityGuide :info="guideInfo" :result-bands="resultBands" :is-projection="isFuture"
+          :error="guideInfoError" @close="guideOpen = false" />
       </div>
 
       <div v-if="selectedArea && !compareMode" class="overlay-selected-area">
