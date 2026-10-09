@@ -32,6 +32,9 @@ def create_interaction(client: Any, **kwargs: Any) -> Any:
             status = getattr(exc, "status_code", None)
             if status is None:
                 status = getattr(exc, "code", None)
+                print("GEMINI ERROR TYPE:", type(exc).__name__)
+                print("GEMINI ERROR STATUS:", repr(status))
+                print("GEMINI ERROR:", repr(exc))
             transient = type(status) is int and status in GEMINI_RETRY_STATUSES
             if transient and attempt + 1 < GEMINI_MAX_ATTEMPTS:
                 time.sleep(0.5 * 2 ** attempt)
