@@ -73,6 +73,21 @@ class ChatServiceTests(unittest.TestCase):
         self.assertIn("methodology_unavailable", sent["system_instruction"])
         self.assertIn("never zero", sent["system_instruction"])
 
+    def test_gemma_default_and_environment_override_preserve_interactions(self):
+        for override, expected in ((None, "gemma-4-31b-it"), ("gemma-4-26b-a4b-it", "gemma-4-26b-a4b-it")):
+            client = self.client(reply(call("get_ui_state", {})), reply(text="No selection reported."))
+            with self.subTest(model=expected), patch.dict(service.os.environ, {}, clear=True):
+                if override is not None:
+                    service.os.environ["GEMINI_MODEL"] = override
+                result, state = service.chat("What area is selected?", client=client)
+            self.assertEqual(set(result), {"message", "actions", "data"})
+            self.assertIn("previous_interaction_id", state)
+            for request in client.interactions.create.call_args_list:
+                self.assertEqual(request.kwargs["model"], expected)
+                self.assertIs(request.kwargs["tools"], service.TOOLS)
+                self.assertEqual(request.kwargs["system_instruction"], service.SYSTEM_PROMPT)
+                self.assertTrue(request.kwargs["store"])
+
     def test_multiple_tools_actions_and_followup_context(self) -> None:
         client = self.client(
             reply(call("select_area", {"area": "Clayton"}, "area"), call("set_year", {"year": 2042}, "year")),

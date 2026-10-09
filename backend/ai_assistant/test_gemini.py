@@ -1,5 +1,7 @@
 """Manual Gemini connection smoke test; importing this file makes no API call."""
 
+import os
+
 
 def main() -> None:
     """Use the existing client and model to request a brief greeting."""
@@ -9,7 +11,7 @@ def main() -> None:
         from gemini_client import client
 
     interaction = client.interactions.create(
-        model="gemini-3.8-flash",
+        model=os.getenv("GEMINI_MODEL", "gemma-4-31b-it"),
         input="Say hello to the Melbourne 2050 project in one sentence.",
         timeout=60,
     )

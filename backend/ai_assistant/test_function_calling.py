@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 from unittest.mock import patch
 
@@ -24,7 +25,7 @@ else:
     from repository import DataAccessError, DataIntegrityError
 
 
-MODEL = "gemini-3.8-flash"
+DEFAULT_MODEL = "gemma-4-31b-it"
 USER_QUESTION = "What do Clayton's factor positions in 2042 tell us?"
 # This smoke test intentionally exposes only the tool under test.
 TOOLS = [GET_AREA_SCORES_TOOL]
@@ -58,7 +59,7 @@ def run_function_calling(client: genai.Client) -> str:
 
     # First turn: let Gemini choose the tool and extract the area/year.
     interaction = client.interactions.create(
-        model=MODEL,
+        model=os.getenv("GEMINI_MODEL", DEFAULT_MODEL),
         input=USER_QUESTION,
         system_instruction=SYSTEM_PROMPT + "\nThis is a smoke test. Any fixture values are test-only, not project data.",
         tools=TOOLS,
@@ -90,7 +91,7 @@ def run_function_calling(client: genai.Client) -> str:
     # The interaction ID retains the original question and model's tool calls.
     # Repeat the instructions because they do not carry over between requests.
     final = client.interactions.create(
-        model=MODEL,
+        model=os.getenv("GEMINI_MODEL", DEFAULT_MODEL),
         previous_interaction_id=interaction.id,
         input=results,
         system_instruction=SYSTEM_PROMPT + "\n\n"

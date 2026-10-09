@@ -1,0 +1,160 @@
+# Gemma 4 model selection and native tool smoke test
+
+The existing `service.py` already defaults to `gemma-4-31b-it` through
+`os.getenv("GEMINI_MODEL", "gemma-4-31b-it")`. It was preserved. The two older
+standalone smoke scripts now use that same default and read the environment
+override after the existing client loads configuration.
+
+No changes were made to the client, production tool schemas, system prompt,
+dispatcher, database functions/repository, session clarification, endpoint or
+response/action contracts. Calls still use `client.interactions.create(...)`.
+The existing 90-second request timeout and three-attempt retry policy, including
+APITimeoutError and 0.5/1-second backoff, remain unchanged.
+
+Google lists both model IDs in the
+[Interactions overview](https://ai.google.dev/gemini-api/docs/interactions-overview)
+and [API reference](https://ai.google.dev/api/interactions-api). Google also
+documents [Gemma 4 function calling](https://ai.google.dev/gemma/docs/core/gemma_on_gemini_api).
+These documents establish documented support; the smoke test verifies the actual
+account/model/service combination with this project's full `TOOLS` list.
+
+## Observed live results (2026-10-09)
+
+The preferred `gemma-4-31b-it` model returned native function calls with all 15
+existing declarations supplied. Real model requests executed existing backend
+handlers using explicitly synthetic SQL fixtures, not RDS data.
+
+| Scenario | Native call and final response |
+| --- | --- |
+| Single area | Passed; get_area_scores result returned to model; explanation matched positions |
+| Comparison | Passed with paced requests; comparison explanation matched both profiles |
+| Recommendation | Passed; priorities 5/3/2 and scores/ranks matched backend output |
+| Ambiguity and canonical follow-up | Offline pass; live inconclusive: three HTTP 503 high-demand errors before any function call |
+
+The initial unpaced comparison hit an HTTP 429 reporting a free-tier limit of
+16,000 input tokens/minute. This was a quota failure, not a tool-support failure.
+The comparison succeeded using test-only request spacing. No production retry
+policy or architecture was changed. `gemma-4-26b-a4b-it` was not live-tested.
+The ambiguity run exhausted the existing three-attempt policy with Google's
+message that `gemma-4-31b-it` was experiencing high demand. It did not demonstrate
+a function-calling incompatibility. No additional retry loop was introduced.
+
+## Offline validation
+
+From the repository root on this laptop:
+
+```powershell
+cd backend
+py -3.13 -m unittest ai_assistant.test_chat ai_assistant.test_gemma_function_calling -v
+py -3.14 -m unittest ai_assistant.test_gemini_retry_sdk -v
+```
+
+Result: 45 chat/flow tests and one installed-SDK retry test passed. Model responses
+are mocked in these tests, so this result alone does not prove native Gemma calls.
+The focused tests execute the existing dispatcher and functions against the
+existing synthetic SQLite fixture and verify area, comparison, recommendation,
+ambiguity, canonical follow-up, and rejection of text without native tool steps.
+
+## Live model test on the laptop
+
+Use the interpreter that has google-genai installed. This uses the existing API
+key normally, without printing it or changing `.env`. It calls Google, but never
+RDS. Fixture values are test-only, not Melbourne project results.
+
+```powershell
+py -3.14 -m ai_assistant.test_gemma_function_calling --live --data-source fixture --model gemma-4-31b-it --request-spacing 65
+```
+
+The optional `--request-spacing 65` spaces API attempts in this test harness only;
+it does not change the production service timeout or retry/backoff policy. It
+helps avoid the observed free-tier input-token-per-minute quota. Allow several
+minutes for all four scenarios.
+
+Use `--scenario area`, `--scenario compare`, `--scenario recommend`, or
+`--scenario ambiguity` to run one case. All four run by default; ambiguity also
+tests a second turn in the same service state, using an explicit test-user choice
+of a returned SA2 code. All existing tools and the unchanged prompt are supplied.
+
+The test checks native `function_call` steps, matching `function_result` delivery,
+real local handler execution and final text/evidence. It never turns model text
+into executable JSON. Read the final prose alongside its evidence to verify
+grounding; a nonempty explanation alone is not a semantic grounding guarantee.
+The test stops on a failed scenario and reports SDK status/type/message with the
+configured key redacted. A connection failure, timeout or quota failure does not
+establish that native tools are unsupported. No JSON router is implemented.
+
+## EC2 deployment
+
+Copy these changed/new files into the matching directories of the existing
+deployment:
+
+```text
+backend/ai_assistant/test_gemini.py
+backend/ai_assistant/test_function_calling.py
+backend/ai_assistant/test_chat.py
+backend/ai_assistant/test_gemma_function_calling.py
+docs/ai-assistant-gemma.md
+```
+
+Also ensure EC2 has the current `backend/ai_assistant/service.py`, whose default is
+already Gemma 4. Copy that existing file if EC2 still has its older Gemini default.
+Do not copy `.env`, API keys or SSH keys. There are no requirements changes,
+migrations, or frontend deployment changes for this work.
+
+In the deployed backend directory, with its existing virtual environment active:
+
+```bash
+export GEMINI_MODEL=gemma-4-31b-it
+python manage.py check
+python -m unittest ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_gemini_retry_sdk -v
+python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemma-4-31b-it --request-spacing 65
+```
+
+Recheck the outstanding live ambiguity case when the provider recovers:
+
+```bash
+python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemma-4-31b-it --scenario ambiguity --request-spacing 65
+```
+
+This is the exact live EC2 smoke test. It initialises the existing Django settings,
+uses the existing Django connection and real handlers, and exercises all four
+scenarios. It expects 2042 and the two known canonical Clayton areas to exist;
+otherwise it reports a data failure instead of inventing a replacement. Its
+service-state follow-up does not itself test browser cookie transport.
+
+For the smaller alternative, run the same test with `--model gemma-4-26b-a4b-it`.
+There is no automatic model fallback.
+
+Set `GEMINI_MODEL=gemma-4-31b-it` in the **existing backend process environment**
+and restart that process using its existing deployment procedure. Exporting the
+variable in a terminal only affects commands started from that terminal. The
+repository does not identify the EC2 process manager, service name or deployment
+path, so no production restart command is guessed here. If the existing service
+uses systemd, its unit/override should supply:
+
+```ini
+[Service]
+Environment="GEMINI_MODEL=gemma-4-31b-it"
+```
+
+Check any existing EnvironmentFile or process-manager configuration for a model
+override: an explicitly configured model overrides the Python default, and a
+systemd EnvironmentFile can take precedence over an Environment directive. Leave
+credentials and `.env` unchanged. Verify the deployed model in the smoke output
+and in the actual process configuration before switching production traffic.
+
+## HTTP smoke with session cookies
+
+Against the existing deployed endpoint (replace the base URL if it does not
+listen on this loopback address):
+
+```bash
+CHAT_URL=http://127.0.0.1:8000/api/ai/chat/
+curl -sS -c /tmp/m2050-gemma.cookies -b /tmp/m2050-gemma.cookies -H 'Content-Type: application/json' --data '{"message":"What do Clayton factor positions in 2042 tell us?","reset_context":true}' "$CHAT_URL"
+curl -sS -c /tmp/m2050-gemma.cookies -b /tmp/m2050-gemma.cookies -H 'Content-Type: application/json' --data '{"message":"Clayton - Central"}' "$CHAT_URL"
+```
+
+The first turn should return the structured ambiguity and candidates; the second
+uses a returned canonical name and resumes the 2042 request. Both retain the
+existing `{message, actions, data}` envelope. Start a fresh test conversation when
+switching models; no automatic session reset or session-logic change was added.
