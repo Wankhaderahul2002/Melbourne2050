@@ -68,7 +68,7 @@ class ChatServiceTests(unittest.TestCase):
         self.assertEqual(result, {"message": "How can I help?", "actions": [], "data": None})
         self.assertEqual(state["previous_interaction_id"], "interaction-1")
         sent = client.interactions.create.call_args.kwargs
-        self.assertEqual(len(sent["tools"]), 15)
+        self.assertEqual(sent["tools"], [])
         self.assertIn("Do not infer causality", sent["system_instruction"])
         self.assertIn("methodology_unavailable", sent["system_instruction"])
         self.assertIn("never zero", sent["system_instruction"])
@@ -84,7 +84,7 @@ class ChatServiceTests(unittest.TestCase):
             self.assertIn("previous_interaction_id", state)
             for request in client.interactions.create.call_args_list:
                 self.assertEqual(request.kwargs["model"], expected)
-                self.assertIs(request.kwargs["tools"], service.TOOLS)
+                self.assertEqual([tool["name"] for tool in request.kwargs["tools"]], ["get_ui_state"])
                 self.assertEqual(request.kwargs["system_instruction"], service.SYSTEM_PROMPT)
                 self.assertTrue(request.kwargs["store"])
 

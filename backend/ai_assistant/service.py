@@ -18,6 +18,7 @@ else:
 from .context import use_context, apply_ui_action
 from .dispatcher import FUNCTION_HANDLERS, execute_function
 from .data_service import AreaResolutionError
+from .model_context import compact_result, select_tools, wants_methodology
 from .prompt import SYSTEM_PROMPT
 from .repository import DatabaseExecutionPending, DataAccessError, DataIntegrityError
 from .tools import TOOLS
@@ -144,13 +145,21 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
     next_input: str | list = message.strip()
     if selected:
         next_input += f"\nConfirmed area: {selected['area']}; use SA2 code {selected['sa2_code']} for the pending request."
+    tools = select_tools(message, state, resume=selected is not None)
+    include_methodology = wants_methodology(message) or bool(
+        selected and state.get("model_tool_context", {}).get("include_methodology")
+    )
+    if tools:
+        state["model_tool_context"] = {
+            "tools": [tool["name"] for tool in tools], "include_methodology": include_methodology,
+        }
     call_ids = set()
     clarification = None
     with use_context(state):
         for round_index in range(MAX_ROUNDS):
             kwargs = {
                 "model": os.getenv("GEMINI_MODEL", "gemma-4-31b-it"),
-                "input": next_input, "tools": TOOLS, "store": True,
+                "input": next_input, "tools": tools, "store": True,
                 "system_instruction": SYSTEM_PROMPT, "timeout": 90,
             }
             if previous_id:
@@ -213,6 +222,12 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                 if len(encoded.encode("utf-8")) > MAX_RESULT_BYTES:
                     result = {"error": {"code": "result_too_large", "message": "Narrow the request to fewer areas or factors."}}
                     encoded, is_error = json.dumps(result), True
+                # Compact only the model's copy; API evidence and UI actions use
+                # the full validated result below. Retries reuse this same input.
+                encoded = json.dumps(compact_result(
+                    name, result, include_methodology=include_methodology,
+                    message=message, arguments=arguments,
+                ), allow_nan=False, separators=(",", ":"))
                 next_input.append({"type": "function_result", "name": name, "call_id": call_id,
                                    "is_error": is_error, "result": [{"type": "text", "text": encoded}]})
                 emitted = []

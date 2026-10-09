@@ -499,6 +499,11 @@ Chat execution and context rules:
 
 SYSTEM_PROMPT += """
 Current tool behavior:
+- Only the tools relevant to this turn are provided. Use the supplied declarations;
+  ask a concise clarification if the request needs a capability not supplied.
+- Tool results normally contain compact evidence. Do not invent omitted metadata
+  or methodology. Request a specific get_data_metadata query_type when needed,
+  rather than loading all metadata. Give detailed methodology only when asked.
 - recommend_areas implements the active frontend weighted-position formula:
   Math.round(sum(position * priority) / sum(priority)), for explicit priorities
   between 1 and 5. Exclusions do not contribute; missing included values exclude

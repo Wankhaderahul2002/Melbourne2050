@@ -5,11 +5,38 @@ The existing `service.py` already defaults to `gemma-4-31b-it` through
 standalone smoke scripts now use that same default and read the environment
 override after the existing client loads configuration.
 
-No changes were made to the client, production tool schemas, system prompt,
+No changes were made to the client, production tool schemas,
 dispatcher, database functions/repository, session clarification, endpoint or
 response/action contracts. Calls still use `client.interactions.create(...)`.
 The existing 90-second request timeout and three-attempt primary retry policy, including
 APITimeoutError and 0.5/1-second backoff, remain unchanged.
+
+## Tool selection and compact evidence
+
+`model_context.py` selects declarations from the existing registry using local
+English intent rules and the previous turn's tool selection. A normal area,
+comparison or recommendation request sends its data tool plus metadata and UI
+context helpers (three declarations instead of fifteen). Compound requests can
+include more tools. Greetings send none. Unrecognised requests default to area
+data and context helpers; the model asks for clarification when needed.
+
+The session remembers the small tool selection for follow-ups such as "What
+about 2052?" and canonical SA2 selection. Native Interactions calls, retry/fallback,
+dispatch, area clarification and frontend actions retain their existing flow.
+
+Only the model-facing function result is compacted. It keeps canonical identity,
+values, units, null/zero distinctions, quality flags, missing-data status,
+ranking/interpretation warnings, errors and all ambiguity candidates. Long
+rationale/methodology and redundant profile fields are omitted by default.
+Explicit method, formula or source questions retain detailed evidence, including
+across an area-clarification follow-up. Broad metadata reads omit unrelated
+sections; targeted metadata requests keep the requested section's compact facts.
+Public `data` and `actions` still contain their full validated evidence.
+
+Offline synthetic comparison, recommendation and similarity payloads were about
+45-54% smaller (JSON bytes, not measured token usage). No live model or RDS
+validation of this optimisation was run. Smoke reports now include `tools_sent`
+and `tool_result_bytes` alongside `models_attempted` for EC2 verification.
 
 ## Availability fallback
 
@@ -34,7 +61,7 @@ Google lists both model IDs in the
 and [API reference](https://ai.google.dev/api/interactions-api). Google also
 documents [Gemma 4 function calling](https://ai.google.dev/gemma/docs/core/gemma_on_gemini_api).
 These documents establish documented support; the smoke test verifies the actual
-account/model/service combination with this project's full `TOOLS` list.
+account/model/service combination with this project's selected tool declarations.
 
 ## Observed live results (2026-10-09)
 
@@ -64,11 +91,11 @@ From the repository root on this laptop:
 
 ```powershell
 cd backend
-py -3.13 -m unittest ai_assistant.test_chat ai_assistant.test_gemma_function_calling -v
+py -3.13 -m unittest ai_assistant.test_model_context ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_function_framework ai_assistant.test_scoring_parity -v
 py -3.14 -m unittest ai_assistant.test_gemini_retry_sdk -v
 ```
 
-Result: 53 chat/flow tests and one installed-SDK retry test passed. Model responses
+Result: 123 offline tests and one installed-SDK retry test passed. Model responses
 are mocked in these tests, so this result alone does not prove native Gemma calls.
 The focused tests execute the existing dispatcher and functions against the
 existing synthetic SQLite fixture and verify area, comparison, recommendation,
@@ -92,7 +119,8 @@ minutes for all four scenarios.
 Use `--scenario area`, `--scenario compare`, `--scenario recommend`, or
 `--scenario ambiguity` to run one case. All four run by default; ambiguity also
 tests a second turn in the same service state, using an explicit test-user choice
-of a returned SA2 code. All existing tools and the unchanged prompt are supplied.
+of a returned SA2 code. Each turn uses filtered existing declarations and the
+grounding prompt, which now explains compact evidence and targeted metadata reads.
 
 The test checks native `function_call` steps, matching `function_result` delivery,
 real local handler execution and final text/evidence. It never turns model text
@@ -109,6 +137,9 @@ deployment:
 
 ```text
 backend/ai_assistant/service.py
+backend/ai_assistant/model_context.py
+backend/ai_assistant/prompt.py
+backend/ai_assistant/test_model_context.py
 backend/ai_assistant/test_chat.py
 backend/ai_assistant/test_gemini_retry_sdk.py
 backend/ai_assistant/test_gemma_function_calling.py
@@ -116,7 +147,7 @@ docs/ai-assistant-gemma.md
 docs/ai-chat-api.md
 ```
 
-The updated `service.py` is required for availability fallback.
+Deploy `service.py`, `model_context.py` and `prompt.py` together.
 Do not copy `.env`, API keys or SSH keys. There are no requirements changes,
 migrations, or frontend deployment changes for this work.
 
@@ -126,7 +157,7 @@ In the deployed backend directory, with its existing virtual environment active:
 export GEMINI_MODEL=gemma-4-31b-it
 export GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it
 python manage.py check
-python -m unittest ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_gemini_retry_sdk -v
+python -m unittest ai_assistant.test_model_context ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_gemini_retry_sdk -v
 python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemma-4-31b-it --request-spacing 65
 ```
 

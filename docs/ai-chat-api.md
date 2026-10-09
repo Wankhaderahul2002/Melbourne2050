@@ -43,6 +43,10 @@ Every response includes `message` (string), `actions` (array), and `data`
 (normally null or an array of `{function, result}` evidence). Errors additionally
 include `error: {code, ...}`. A tool-level data failure can be HTTP 200 with
 `data[].result.error`; show the explanation and do not invent missing data.
+
+The service filters model tool declarations per request and compacts the evidence
+sent to the model. The public `data` and `actions` above remain full validated
+results; frontend consumers do not need to handle the model's compact projection.
 An ambiguity is HTTP 200, not an internal error. Display its returned candidates.
 Send the selected canonical name or SA2 code as the next `message`.
 The backend resumes the original request/year; an unqualified "yes" repeats the

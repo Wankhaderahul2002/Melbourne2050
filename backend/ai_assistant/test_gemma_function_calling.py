@@ -1,4 +1,4 @@
-"""Opt-in Gemma smoke test through the unchanged chat service and dispatcher.
+"""Opt-in Gemma smoke test through the chat service and existing dispatcher.
 
 Local live model / synthetic SQL rows:
     python -m ai_assistant.test_gemma_function_calling --live --data-source fixture
@@ -115,6 +115,10 @@ def run_scenario(name, recorded):
                   "Model did not preserve the requested priorities.")
     report["native_function_calls"] = recorded.calls
     report["models_attempted"] = [request.get("model") for request in recorded.requests]
+    report["tools_sent"] = [[tool["name"] for tool in request["tools"]] for request in recorded.requests]
+    report["tool_result_bytes"] = [sum(
+        len(part["text"].encode("utf-8")) for item in request["input"] for part in item.get("result", [])
+    ) for request in recorded.requests if isinstance(request["input"], list)]
     return report
 
 
@@ -150,7 +154,8 @@ class GemmaFlowTests(unittest.TestCase):
             result = run_scenario(scenario, recorded)
         for request in recorded.requests:
             self.assertEqual(request["model"], "gemma-4-31b-it")
-            self.assertIs(request["tools"], service.TOOLS)
+            self.assertLess(len(request["tools"]), len(service.TOOLS))
+            self.assertIn(SCENARIOS[scenario][1], {tool["name"] for tool in request["tools"]})
             self.assertEqual(request["system_instruction"], service.SYSTEM_PROMPT)
             self.assertEqual(request["timeout"], 90)
         self.assertTrue(all("previous_interaction_id" in request for request in recorded.requests[1:]))
