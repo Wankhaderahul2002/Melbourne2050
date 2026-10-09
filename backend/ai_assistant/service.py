@@ -31,10 +31,12 @@ GEMINI_RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
 def create_interaction(client: Any, **kwargs: Any) -> Any:
-    """Retry only the failed Gemini request, never replay local tools or actions."""
-    for attempt in range(GEMINI_MAX_ATTEMPTS):
+    """Retry the primary, then try one fallback on exhausted 503s; never replay tools."""
+    fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemma-4-26b-a4b-it").strip()
+    request = kwargs
+    for attempt in range(GEMINI_MAX_ATTEMPTS + 1):
         try:
-            return client.interactions.create(**kwargs)
+            return client.interactions.create(**request)
         except Exception as exc:
             # Interactions uses status_code; the standard SDK uses code.
             status = getattr(exc, "status_code", None)
@@ -48,6 +50,12 @@ def create_interaction(client: Any, **kwargs: Any) -> Any:
             )
             if transient and attempt + 1 < GEMINI_MAX_ATTEMPTS:
                 time.sleep(0.5 * 2 ** attempt)
+                continue
+            if (type(status) is int and status == 503 and attempt + 1 == GEMINI_MAX_ATTEMPTS
+                    and kwargs.get("model") and fallback_model
+                    and fallback_model != kwargs["model"]):
+                # Reuse this interaction's input, tools and previous ID; change only model.
+                request = {**kwargs, "model": fallback_model}
                 continue
             raise ChatError(
                 "The assistant service is temporarily unavailable. Please try again.",

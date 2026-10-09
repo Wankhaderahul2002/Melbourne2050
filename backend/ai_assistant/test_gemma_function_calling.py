@@ -51,7 +51,7 @@ class RecordedClient:
         except Exception as exc:
             key = os.getenv("GEMINI_API_KEY")
             message = str(getattr(exc, "message", "") or "")
-            self.errors.append({"type": type(exc).__name__,
+            self.errors.append({"type": type(exc).__name__, "model": kwargs.get("model"),
                                 "status": getattr(exc, "status_code", getattr(exc, "code", None)),
                                 "message": message.replace(key, "[redacted]") if key else message})
             raise
@@ -114,6 +114,7 @@ def run_scenario(name, recorded):
             check(result.get("weights_used") == {"transport": 5, "healthcare": 3, "green_space": 2},
                   "Model did not preserve the requested priorities.")
     report["native_function_calls"] = recorded.calls
+    report["models_attempted"] = [request.get("model") for request in recorded.requests]
     return report
 
 
@@ -224,8 +225,9 @@ def main():
                         report = run_scenario(name, recorded)
                 except (service.ChatError, AssertionError) as exc:
                     print(json.dumps({"scenario": name, "status": "failed", "reason": str(exc),
-                                      "sdk_errors": recorded.errors, "native_function_calls": recorded.calls}, indent=2), flush=True)
-                    print("No JSON router or architecture fallback was attempted.", flush=True)
+                                      "sdk_errors": recorded.errors, "native_function_calls": recorded.calls,
+                                      "models_attempted": [request.get("model") for request in recorded.requests]}, indent=2), flush=True)
+                    print("No JSON router was attempted; model attempts are listed above.", flush=True)
                     return 1
                 print(json.dumps(report, indent=2, allow_nan=False), flush=True)
                 print(f"PASS: {name}. Review the final prose against the returned evidence for grounding.", flush=True)

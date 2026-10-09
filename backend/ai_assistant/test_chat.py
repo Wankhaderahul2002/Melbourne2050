@@ -536,6 +536,112 @@ class GeminiRetryTests(unittest.TestCase):
         self.assertTrue(all(item.kwargs["timeout"] == 90 for item in client.interactions.create.call_args_list))
 
 
+class GeminiFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.primary = "gemma-4-31b-it"
+        self.fallback = "gemma-4-26b-a4b-it"
+        self.enterContext(patch.dict(service.os.environ, {
+            "GEMINI_MODEL": self.primary, "GEMINI_FALLBACK_MODEL": self.fallback,
+        }))
+        self.enterContext(patch.object(service, "GEMINI_TIMEOUT_ERRORS", (FakeAPITimeoutError,)))
+        self.sleep = self.enterContext(patch.object(service.time, "sleep"))
+        self.client = Mock()
+
+    @staticmethod
+    def failure(status):
+        error = RuntimeError("SECRET upstream response")
+        error.status_code = status
+        return error
+
+    def models(self):
+        return [request.kwargs["model"] for request in self.client.interactions.create.call_args_list]
+
+    def test_primary_success_does_not_invoke_fallback(self):
+        response = reply(text="ok")
+        self.client.interactions.create.return_value = response
+        self.assertIs(service.create_interaction(self.client, model=self.primary, input="hello"), response)
+        self.assertEqual(self.models(), [self.primary])
+        self.sleep.assert_not_called()
+
+    def test_primary_recovers_before_exhaustion_without_fallback(self):
+        response = reply(text="ok")
+        self.client.interactions.create.side_effect = [self.failure(503), self.failure(503), response]
+        self.assertIs(service.create_interaction(self.client, model=self.primary, input="hello"), response)
+        self.assertEqual(self.models(), [self.primary] * 3)
+
+    def test_three_primary_503s_fall_back_once_with_same_interaction(self):
+        response = reply(text="ok")
+        self.client.interactions.create.side_effect = [self.failure(503)] * 3 + [response]
+        arguments = {"model": self.primary, "input": [{"type": "function_result", "call_id": "completed-tool"}],
+                     "tools": service.TOOLS, "system_instruction": service.SYSTEM_PROMPT,
+                     "previous_interaction_id": "prior-interaction", "store": True, "timeout": 90,
+                     "generation_config": {"tool_choice": "none"}}
+        # An unset override uses the documented secondary model default.
+        service.os.environ.pop("GEMINI_FALLBACK_MODEL")
+        self.assertIs(service.create_interaction(self.client, **arguments), response)
+        self.assertEqual(self.models(), [self.primary] * 3 + [self.fallback])
+        self.assertEqual(self.client.interactions.create.call_args.kwargs, {**arguments, "model": self.fallback})
+        self.assertIs(self.client.interactions.create.call_args.kwargs["input"], arguments["input"])
+        self.assertEqual([item.args[0] for item in self.sleep.call_args_list], [0.5, 1.0])
+
+    def test_fallback_failure_stops_after_four_calls_with_safe_error(self):
+        for status in (503, 400):
+            self.client.reset_mock()
+            self.client.interactions.create.side_effect = [self.failure(503)] * 3 + [self.failure(status)]
+            with self.subTest(status=status), self.assertRaises(service.ChatError) as caught:
+                service.create_interaction(self.client, model=self.primary, input="hello")
+            self.assertEqual(self.models(), [self.primary] * 3 + [self.fallback])
+            self.assertEqual(caught.exception.status, 503 if status == 503 else 502)
+            self.assertNotIn("SECRET", str(caught.exception))
+            self.assertTrue(caught.exception.__suppress_context__)
+
+    def test_permanent_or_backend_errors_never_invoke_fallback(self):
+        for error in [*(self.failure(status) for status in (400, 401, 403, 404, 422, None)),
+                      repository.DataAccessError("Test-only backend failure")]:
+            self.client.reset_mock()
+            self.client.interactions.create.side_effect = error
+            with self.subTest(error=type(error).__name__, status=getattr(error, "status_code", None)), self.assertRaises(service.ChatError):
+                service.create_interaction(self.client, model=self.primary, input="hello")
+            self.assertEqual(self.models(), [self.primary])
+        self.sleep.assert_not_called()
+
+    def test_other_transient_errors_keep_retries_without_model_switch(self):
+        for error in [*(self.failure(status) for status in (429, 500, 502, 504)), FakeAPITimeoutError("test timeout")]:
+            self.client.reset_mock()
+            self.sleep.reset_mock()
+            self.client.interactions.create.side_effect = error
+            with self.subTest(error=type(error).__name__), self.assertRaises(service.ChatError) as caught:
+                service.create_interaction(self.client, model=self.primary, input="hello")
+            self.assertEqual(self.models(), [self.primary] * 3)
+            self.assertEqual(caught.exception.status, 503)
+            self.assertEqual([item.args[0] for item in self.sleep.call_args_list], [0.5, 1.0])
+
+    def test_disabled_or_identical_fallback_does_not_repeat_primary(self):
+        for fallback in ("", self.primary):
+            self.client.reset_mock()
+            self.client.interactions.create.side_effect = self.failure(503)
+            with self.subTest(fallback=fallback), patch.dict(service.os.environ, {"GEMINI_FALLBACK_MODEL": fallback}), self.assertRaises(service.ChatError):
+                service.create_interaction(self.client, model=self.primary, input="hello")
+            self.assertEqual(self.models(), [self.primary] * 3)
+
+    def test_configured_models_and_fallback_do_not_replay_completed_tools(self):
+        self.client.interactions.create.side_effect = [reply(call("reset_view", {})),
+                                                       *([self.failure(503)] * 3), reply(text="Reset requested.")]
+        with patch.dict(service.os.environ, {"GEMINI_MODEL": "configured-primary", "GEMINI_FALLBACK_MODEL": "configured-secondary"}), patch.object(
+            service, "execute_function", wraps=service.execute_function
+        ) as execute:
+            result, state = service.chat("Reset the view", client=self.client)
+        execute.assert_called_once_with("reset_view", {})
+        self.assertEqual(self.models(), ["configured-primary"] * 4 + ["configured-secondary"])
+        self.assertEqual(set(result), {"message", "actions", "data"})
+        self.assertEqual(len(result["actions"]), 1)
+        self.assertEqual(len(state["pending_actions"]), 1)
+        submitted = [request.kwargs for request in self.client.interactions.create.call_args_list[1:]]
+        for request in submitted:
+            self.assertEqual(request["input"], submitted[0]["input"])
+            self.assertEqual(request["previous_interaction_id"], submitted[0]["previous_interaction_id"])
+
+
 class DjangoExecutorTests(unittest.TestCase):
     @override_settings(AI_ASSISTANT_DB_ENABLED=False)
     def test_existing_django_connection_and_bound_parameters(self) -> None:

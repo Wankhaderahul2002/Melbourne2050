@@ -8,8 +8,26 @@ override after the existing client loads configuration.
 No changes were made to the client, production tool schemas, system prompt,
 dispatcher, database functions/repository, session clarification, endpoint or
 response/action contracts. Calls still use `client.interactions.create(...)`.
-The existing 90-second request timeout and three-attempt retry policy, including
+The existing 90-second request timeout and three-attempt primary retry policy, including
 APITimeoutError and 0.5/1-second backoff, remain unchanged.
+
+## Availability fallback
+
+`GEMINI_MODEL` defaults to `gemma-4-31b-it`; `GEMINI_FALLBACK_MODEL` defaults to
+`gemma-4-26b-a4b-it`. After the third primary attempt fails with HTTP 503, the
+service makes **one** secondary-model attempt, for at most four API requests per
+interaction. A blank fallback value disables fallback; an identical model is
+also skipped. Each new interaction starts with the primary again.
+
+Only the failed model request is resubmitted: input, tools, prompt, previous
+interaction ID and generation settings are preserved. Completed local tools
+are not executed again. HTTP 429/500/502/504 and APITimeoutError retain their
+existing retries without fallback. Permanent errors and backend failures do not
+trigger fallback. A failed fallback returns the existing safe ChatError.
+
+Fallback is covered by offline tests, including the installed SDK's HTTP transport.
+Live primary-to-secondary continuation still needs verification on EC2. Smoke
+reports include `models_attempted` so a real model switch can be checked.
 
 Google lists both model IDs in the
 [Interactions overview](https://ai.google.dev/gemini-api/docs/interactions-overview)
@@ -33,8 +51,9 @@ handlers using explicitly synthetic SQL fixtures, not RDS data.
 
 The initial unpaced comparison hit an HTTP 429 reporting a free-tier limit of
 16,000 input tokens/minute. This was a quota failure, not a tool-support failure.
-The comparison succeeded using test-only request spacing. No production retry
-policy or architecture was changed. `gemma-4-26b-a4b-it` was not live-tested.
+The comparison succeeded using test-only request spacing. During that initial
+validation, no production retry policy or architecture was changed.
+`gemma-4-26b-a4b-it` was not live-tested.
 The ambiguity run exhausted the existing three-attempt policy with Google's
 message that `gemma-4-31b-it` was experiencing high demand. It did not demonstrate
 a function-calling incompatibility. No additional retry loop was introduced.
@@ -49,7 +68,7 @@ py -3.13 -m unittest ai_assistant.test_chat ai_assistant.test_gemma_function_cal
 py -3.14 -m unittest ai_assistant.test_gemini_retry_sdk -v
 ```
 
-Result: 45 chat/flow tests and one installed-SDK retry test passed. Model responses
+Result: 53 chat/flow tests and one installed-SDK retry test passed. Model responses
 are mocked in these tests, so this result alone does not prove native Gemma calls.
 The focused tests execute the existing dispatcher and functions against the
 existing synthetic SQLite fixture and verify area, comparison, recommendation,
@@ -89,15 +108,15 @@ Copy these changed/new files into the matching directories of the existing
 deployment:
 
 ```text
-backend/ai_assistant/test_gemini.py
-backend/ai_assistant/test_function_calling.py
+backend/ai_assistant/service.py
 backend/ai_assistant/test_chat.py
+backend/ai_assistant/test_gemini_retry_sdk.py
 backend/ai_assistant/test_gemma_function_calling.py
 docs/ai-assistant-gemma.md
+docs/ai-chat-api.md
 ```
 
-Also ensure EC2 has the current `backend/ai_assistant/service.py`, whose default is
-already Gemma 4. Copy that existing file if EC2 still has its older Gemini default.
+The updated `service.py` is required for availability fallback.
 Do not copy `.env`, API keys or SSH keys. There are no requirements changes,
 migrations, or frontend deployment changes for this work.
 
@@ -105,12 +124,22 @@ In the deployed backend directory, with its existing virtual environment active:
 
 ```bash
 export GEMINI_MODEL=gemma-4-31b-it
+export GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it
 python manage.py check
 python -m unittest ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_gemini_retry_sdk -v
 python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemma-4-31b-it --request-spacing 65
 ```
 
-Recheck the outstanding live ambiguity case when the provider recovers:
+To smoke-test the comparison that previously exhausted HTTP 503 retries:
+
+```bash
+GEMINI_MODEL=gemma-4-31b-it GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it python -m ai_assistant.test_gemma_function_calling --live --data-source rds --scenario compare --request-spacing 65
+```
+
+Check `models_attempted` in the report. Fallback appears only if a model interaction
+exhausts its primary retries with HTTP 503; healthy primary requests do not force it.
+
+Recheck the outstanding live ambiguity case:
 
 ```bash
 python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemma-4-31b-it --scenario ambiguity --request-spacing 65
@@ -123,9 +152,10 @@ otherwise it reports a data failure instead of inventing a replacement. Its
 service-state follow-up does not itself test browser cookie transport.
 
 For the smaller alternative, run the same test with `--model gemma-4-26b-a4b-it`.
-There is no automatic model fallback.
+With that primary and the default fallback, the identical secondary is skipped.
 
-Set `GEMINI_MODEL=gemma-4-31b-it` in the **existing backend process environment**
+Set `GEMINI_MODEL=gemma-4-31b-it` and `GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it`
+in the **existing backend process environment**
 and restart that process using its existing deployment procedure. Exporting the
 variable in a terminal only affects commands started from that terminal. The
 repository does not identify the EC2 process manager, service name or deployment
@@ -135,6 +165,7 @@ uses systemd, its unit/override should supply:
 ```ini
 [Service]
 Environment="GEMINI_MODEL=gemma-4-31b-it"
+Environment="GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it"
 ```
 
 Check any existing EnvironmentFile or process-manager configuration for a model

@@ -124,10 +124,13 @@ reset defaults are `selected_area: null`, `sa2_code: null`, `year: null`, and
 
 Example: `{"message":"The assistant service is temporarily unavailable. Please try again.","actions":[],"data":null,"error":{"code":"gemini_unavailable"}}`.
 Raw SDK errors, SQL, stack traces and credentials are not returned.
-Gemini requests allow **three total attempts**, retrying only 429/500/502/503/504
-with 0.5s and 1s backoff. Other failures are not retried. SDK internal retries are
-disabled and local tools/actions are not replayed when an upstream request retries.
-Each Gemini attempt has the existing 30s timeout; the tool loop is capped at four
+Gemini requests allow **three primary attempts**, retrying 429/500/502/503/504
+and APITimeoutError with 0.5s and 1s backoff. If the third attempt fails with 503,
+one attempt uses `GEMINI_FALLBACK_MODEL` (default `gemma-4-26b-a4b-it`), unless
+blank or identical to the primary. Other failures do not trigger fallback.
+SDK internal retries are disabled and local tools/actions are not replayed when
+an upstream request retries or switches models. Each attempt has the existing
+90s timeout; the tool loop is capped at four
 rounds. Coordinate frontend/proxy timeouts with this synchronous API (no streaming).
 Do not automatically replay the entire POST or reapply actions after an uncertain
 network outcome. No whole-chat idempotency key is implemented.
