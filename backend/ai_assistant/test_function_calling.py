@@ -25,7 +25,7 @@ else:
     from repository import DataAccessError, DataIntegrityError
 
 
-DEFAULT_MODEL = "gemma-4-31b-it"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 USER_QUESTION = "What do Clayton's factor positions in 2042 tell us?"
 # This smoke test intentionally exposes only the tool under test.
 TOOLS = [GET_AREA_SCORES_TOOL]

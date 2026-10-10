@@ -73,8 +73,8 @@ class ChatServiceTests(unittest.TestCase):
         self.assertIn("methodology_unavailable", sent["system_instruction"])
         self.assertIn("never zero", sent["system_instruction"])
 
-    def test_gemma_default_and_environment_override_preserve_interactions(self):
-        for override, expected in ((None, "gemma-4-31b-it"), ("gemma-4-26b-a4b-it", "gemma-4-26b-a4b-it")):
+    def test_flash_lite_default_and_environment_override_preserve_interactions(self):
+        for override, expected in ((None, "gemini-3.5-flash-lite"), ("gemma-4-31b-it", "gemma-4-31b-it")):
             client = self.client(reply(call("get_ui_state", {})), reply(text="No selection reported."))
             with self.subTest(model=expected), patch.dict(service.os.environ, {}, clear=True):
                 if override is not None:
@@ -87,6 +87,9 @@ class ChatServiceTests(unittest.TestCase):
                 self.assertEqual([tool["name"] for tool in request.kwargs["tools"]], ["get_ui_state"])
                 self.assertEqual(request.kwargs["system_instruction"], service.SYSTEM_PROMPT)
                 self.assertTrue(request.kwargs["store"])
+                # Flash-Lite's documented default is minimal; no model-specific
+                # thinking options leak into an environment override or fallback.
+                self.assertNotIn("thinking_level", request.kwargs.get("generation_config", {}))
 
     def test_multiple_tools_actions_and_followup_context(self) -> None:
         client = self.client(
@@ -538,8 +541,8 @@ class GeminiRetryTests(unittest.TestCase):
 
 class GeminiFallbackTests(unittest.TestCase):
     def setUp(self):
-        self.primary = "gemma-4-31b-it"
-        self.fallback = "gemma-4-26b-a4b-it"
+        self.primary = "gemini-3.5-flash-lite"
+        self.fallback = "gemma-4-31b-it"
         self.enterContext(patch.dict(service.os.environ, {
             "GEMINI_MODEL": self.primary, "GEMINI_FALLBACK_MODEL": self.fallback,
         }))

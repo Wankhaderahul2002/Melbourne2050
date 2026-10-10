@@ -11,7 +11,7 @@ def main() -> None:
         from gemini_client import client
 
     interaction = client.interactions.create(
-        model=os.getenv("GEMINI_MODEL", "gemma-4-31b-it"),
+        model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         input="Say hello to the Melbourne 2050 project in one sentence.",
         timeout=60,
     )

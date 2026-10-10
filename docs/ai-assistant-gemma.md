@@ -1,15 +1,63 @@
-# Gemma 4 model selection and native tool smoke test
+# Flash-Lite migration and native tool smoke test
 
-The existing `service.py` already defaults to `gemma-4-31b-it` through
-`os.getenv("GEMINI_MODEL", "gemma-4-31b-it")`. It was preserved. The two older
-standalone smoke scripts now use that same default and read the environment
-override after the existing client loads configuration.
+The default primary is now `gemini-3.5-flash-lite`, using the existing
+`GEMINI_MODEL` environment override. The default `GEMINI_FALLBACK_MODEL` is
+`gemma-4-31b-it`. The older standalone scripts use the same primary default.
+The historical documentation and smoke module filenames are retained.
 
 No changes were made to the client, production tool schemas,
 dispatcher, database functions/repository, session clarification, endpoint or
 response/action contracts. Calls still use `client.interactions.create(...)`.
 The existing 90-second request timeout and three-attempt primary retry policy, including
 APITimeoutError and 0.5/1-second backoff, remain unchanged.
+
+No explicit thinking configuration is sent. Google's
+[thinking documentation](https://ai.google.dev/gemini-api/docs/thinking) lists
+`minimal` as Flash-Lite's default, so no extra setting is needed. The installed
+google-genai 2.28.0 Interactions schema supports `thinking_level` and `minimal`;
+leaving it unset also preserves compatibility with the Gemma fallback.
+
+## Live EC2/RDS validation (2026-10-10, Australia/Sydney)
+
+The current primary passed native function calling against real RDS data using
+the existing EC2 Django configuration. Tests ran in an isolated temporary copy
+of the assistant package, overlaying the changed service/smoke code and then
+the prompt correction. Production files, service configuration and `.env` were
+not replaced; the production service was not restarted.
+
+| Scenario | Result | API attempts | Input tokens | Output tokens | Tool-result bytes | Elapsed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| area | PASS | 2 | 8,440 | 222 | 483 | 14.4s |
+| compare (corrected prompt rerun) | PASS | 2 | 8,684 | 403 | 3,149 | 15.2s |
+| recommend | PASS | 2 | 8,904 | 333 | 4,591 | 21.4s |
+| ambiguity and canonical follow-up | PASS | 4 | 16,896 | 343 | 301 + 483 | 38.7s |
+
+Every request used Flash-Lite, with zero HTTP 429 and zero HTTP 503 responses;
+no fallback was needed. All four scenarios sent only the scenario's data tool,
+`get_data_metadata` and `get_ui_state`. Token counts above are sums of the actual
+`response.usage.total_input_tokens` and `total_output_tokens`, not estimates;
+reported thought tokens were zero. Timings include test-only five-second request
+spacing. This is a smoke sample, not a load test or a latency benchmark.
+
+The original comparison passed structural checks but its prose labelled a
+population position with density units. A three-line prompt clarification now
+states that positions are dimensionless and units apply only to raw values.
+The comparison rerun removed that error. The original comparison took 19.8s,
+used 8,580 input / 641 output tokens and two API attempts. Including that run,
+there were twelve live API attempts, all successful. Only comparison was rerun
+after the prompt correction; other rows are from the initial complete run.
+
+Recommendations correctly reported East Melbourne (95), South Yarra - West (90)
+and Parkville (88), matching the backend ranking and requested 5/3/2 priorities.
+The model fetched the default five candidates and explained the requested top
+three. Ambiguity returned both Clayton candidates, then resumed the original
+2042 request using Clayton - Central's SA2 code `212051568`.
+
+Flash-Lite is the recommended primary for this project based on this successful
+run and the user's reported quota (15 RPM / 250K TPM / 500 RPD), compared with
+Gemma's reported 16K TPM and repeated 429/503 failures. Both support the existing
+native flow. This run does not establish that future rate or demand failures
+cannot occur, nor that Flash-Lite is faster than Gemma under identical load.
 
 ## Tool selection and compact evidence
 
@@ -34,14 +82,14 @@ sections; targeted metadata requests keep the requested section's compact facts.
 Public `data` and `actions` still contain their full validated evidence.
 
 Offline synthetic comparison, recommendation and similarity payloads were about
-45-54% smaller (JSON bytes, not measured token usage). No live model or RDS
-validation of this optimisation was run. Smoke reports now include `tools_sent`
-and `tool_result_bytes` alongside `models_attempted` for EC2 verification.
+45-54% smaller (JSON bytes, not measured token usage). The Flash-Lite EC2 run above
+also verified filtered declarations and compact result delivery. Smoke reports
+include `tools_sent` and `tool_result_bytes` alongside `models_attempted`.
 
 ## Availability fallback
 
-`GEMINI_MODEL` defaults to `gemma-4-31b-it`; `GEMINI_FALLBACK_MODEL` defaults to
-`gemma-4-26b-a4b-it`. After the third primary attempt fails with HTTP 503, the
+`GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`; `GEMINI_FALLBACK_MODEL` defaults to
+`gemma-4-31b-it`. After the third primary attempt fails with HTTP 503, the
 service makes **one** secondary-model attempt, for at most four API requests per
 interaction. A blank fallback value disables fallback; an identical model is
 also skipped. Each new interaction starts with the primary again.
@@ -58,12 +106,13 @@ reports include `models_attempted` so a real model switch can be checked.
 
 Google lists both model IDs in the
 [Interactions overview](https://ai.google.dev/gemini-api/docs/interactions-overview)
-and [API reference](https://ai.google.dev/api/interactions-api). Google also
-documents [Gemma 4 function calling](https://ai.google.dev/gemma/docs/core/gemma_on_gemini_api).
+and [API reference](https://ai.google.dev/api/interactions-api). The
+[Flash-Lite model page](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
+also lists native function calling support.
 These documents establish documented support; the smoke test verifies the actual
 account/model/service combination with this project's selected tool declarations.
 
-## Observed live results (2026-10-09)
+## Historical Gemma fixture results (2026-10-09)
 
 The preferred `gemma-4-31b-it` model returned native function calls with all 15
 existing declarations supplied. Real model requests executed existing backend
@@ -91,12 +140,11 @@ From the repository root on this laptop:
 
 ```powershell
 cd backend
-py -3.13 -m unittest ai_assistant.test_model_context ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_function_framework ai_assistant.test_scoring_parity -v
-py -3.14 -m unittest ai_assistant.test_gemini_retry_sdk -v
+py -3.14 -m unittest ai_assistant.test_model_context ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_function_framework ai_assistant.test_scoring_parity ai_assistant.test_gemini_retry_sdk -v
 ```
 
-Result: 123 offline tests and one installed-SDK retry test passed. Model responses
-are mocked in these tests, so this result alone does not prove native Gemma calls.
+Result: 127 offline tests passed, including the installed-SDK retry check. Model
+responses are mocked in these tests; live validation is reported separately above.
 The focused tests execute the existing dispatcher and functions against the
 existing synthetic SQLite fixture and verify area, comparison, recommendation,
 ambiguity, canonical follow-up, and rejection of text without native tool steps.
@@ -108,13 +156,13 @@ key normally, without printing it or changing `.env`. It calls Google, but never
 RDS. Fixture values are test-only, not Melbourne project results.
 
 ```powershell
-py -3.14 -m ai_assistant.test_gemma_function_calling --live --data-source fixture --model gemma-4-31b-it --request-spacing 65
+py -3.14 -m ai_assistant.test_gemma_function_calling --live --data-source fixture --model gemini-3.5-flash-lite --scenario all --request-spacing 5
 ```
 
-The optional `--request-spacing 65` spaces API attempts in this test harness only;
-it does not change the production service timeout or retry/backoff policy. It
-helps avoid the observed free-tier input-token-per-minute quota. Allow several
-minutes for all four scenarios.
+`--request-spacing 5` spaces attempts in this test harness only, below the reported
+15 RPM limit for this isolated run. It does not pace production traffic or change
+retry/backoff. Other clients sharing the same quota can still cause rate limits.
+When testing Gemma, use `--request-spacing 65` for its much smaller TPM quota.
 
 Use `--scenario area`, `--scenario compare`, `--scenario recommend`, or
 `--scenario ambiguity` to run one case. All four run by default; ambiguity also
@@ -126,55 +174,57 @@ The test checks native `function_call` steps, matching `function_result` deliver
 real local handler execution and final text/evidence. It never turns model text
 into executable JSON. Read the final prose alongside its evidence to verify
 grounding; a nonempty explanation alone is not a semantic grounding guarantee.
-The test stops on a failed scenario and reports SDK status/type/message with the
-configured key redacted. A connection failure, timeout or quota failure does not
-establish that native tools are unsupported. No JSON router is implemented.
+The test reports each requested scenario, including failures, and returns a
+nonzero exit status if any fails. Every report includes error counts, attempts,
+successful model IDs, SDK usage (null when absent), reported token totals and
+elapsed time. Failed-request token use is never estimated. `primary_model_only`
+and `models_succeeded` prevent attributing a fallback's success to Flash-Lite.
+SDK messages redact the configured API key. No JSON router is implemented.
 
 ## EC2 deployment
 
-Copy these changed/new files into the matching directories of the existing
-deployment:
+Changed files for this migration:
 
 ```text
 backend/ai_assistant/service.py
-backend/ai_assistant/model_context.py
 backend/ai_assistant/prompt.py
-backend/ai_assistant/test_model_context.py
 backend/ai_assistant/test_chat.py
-backend/ai_assistant/test_gemini_retry_sdk.py
+backend/ai_assistant/test_gemini.py
+backend/ai_assistant/test_function_calling.py
 backend/ai_assistant/test_gemma_function_calling.py
 docs/ai-assistant-gemma.md
 docs/ai-chat-api.md
 ```
 
-Deploy `service.py`, `model_context.py` and `prompt.py` together.
-Do not copy `.env`, API keys or SSH keys. There are no requirements changes,
-migrations, or frontend deployment changes for this work.
+The existing GitHub deployment workflow can deploy the backend on its configured
+branches. For a manual deployment, run this from the local repository root:
 
-In the deployed backend directory, with its existing virtual environment active:
-
-```bash
-export GEMINI_MODEL=gemma-4-31b-it
-export GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it
-python manage.py check
-python -m unittest ai_assistant.test_model_context ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_gemini_retry_sdk -v
-python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemma-4-31b-it --request-spacing 65
+```powershell
+scp backend/ai_assistant/service.py backend/ai_assistant/prompt.py backend/ai_assistant/test_chat.py backend/ai_assistant/test_gemini.py backend/ai_assistant/test_function_calling.py backend/ai_assistant/test_gemma_function_calling.py ubuntu@15.134.187.20:/home/ubuntu/melbourne2050/backend/ai_assistant/
+ssh ubuntu@15.134.187.20
 ```
 
-To smoke-test the comparison that previously exhausted HTTP 503 retries:
+No credentials, `.env`, dependency changes or database migrations are included.
+On EC2, validate the uploaded code with the existing virtual environment:
 
 ```bash
-GEMINI_MODEL=gemma-4-31b-it GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it python -m ai_assistant.test_gemma_function_calling --live --data-source rds --scenario compare --request-spacing 65
+cd /home/ubuntu/melbourne2050/backend
+source .venv/bin/activate
+export GEMINI_MODEL=gemini-3.5-flash-lite
+export GEMINI_FALLBACK_MODEL=gemma-4-31b-it
+python manage.py check
+python -m unittest ai_assistant.test_model_context ai_assistant.test_chat ai_assistant.test_gemma_function_calling ai_assistant.test_gemini_retry_sdk -v
+python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemini-3.5-flash-lite --scenario all --request-spacing 5
+```
+
+For just the recommendation scenario:
+
+```bash
+python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemini-3.5-flash-lite --scenario recommend --request-spacing 5
 ```
 
 Check `models_attempted` in the report. Fallback appears only if a model interaction
 exhausts its primary retries with HTTP 503; healthy primary requests do not force it.
-
-Recheck the outstanding live ambiguity case:
-
-```bash
-python -m ai_assistant.test_gemma_function_calling --live --data-source rds --model gemma-4-31b-it --scenario ambiguity --request-spacing 65
-```
 
 This is the exact live EC2 smoke test. It initialises the existing Django settings,
 uses the existing Django connection and real handlers, and exercises all four
@@ -182,28 +232,35 @@ scenarios. It expects 2042 and the two known canonical Clayton areas to exist;
 otherwise it reports a data failure instead of inventing a replacement. Its
 service-state follow-up does not itself test browser cookie transport.
 
-For the smaller alternative, run the same test with `--model gemma-4-26b-a4b-it`.
-With that primary and the default fallback, the identical secondary is skipped.
+For a Gemma baseline, use `--model gemma-4-31b-it --request-spacing 65`. Identical
+primary/fallback model IDs skip fallback. Keep old and new runs separate.
 
-Set `GEMINI_MODEL=gemma-4-31b-it` and `GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it`
-in the **existing backend process environment**
-and restart that process using its existing deployment procedure. Exporting the
-variable in a terminal only affects commands started from that terminal. The
-repository does not identify the EC2 process manager, service name or deployment
-path, so no production restart command is guessed here. If the existing service
-uses systemd, its unit/override should supply:
+After validation, set the production process environment. Shell exports above
+affect only smoke commands, not the running systemd unit. Run:
+
+```bash
+sudo systemctl edit melbourne2050.service
+```
+
+Add the following override (this leaves the backend `.env` unchanged):
 
 ```ini
 [Service]
-Environment="GEMINI_MODEL=gemma-4-31b-it"
-Environment="GEMINI_FALLBACK_MODEL=gemma-4-26b-a4b-it"
+Environment="GEMINI_MODEL=gemini-3.5-flash-lite"
+Environment="GEMINI_FALLBACK_MODEL=gemma-4-31b-it"
 ```
 
-Check any existing EnvironmentFile or process-manager configuration for a model
-override: an explicitly configured model overrides the Python default, and a
-systemd EnvironmentFile can take precedence over an Environment directive. Leave
-credentials and `.env` unchanged. Verify the deployed model in the smoke output
-and in the actual process configuration before switching production traffic.
+Then restart the known service:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart melbourne2050.service
+sudo systemctl is-active melbourne2050.service
+```
+
+An existing explicit environment override still wins over Python defaults.
+If an EnvironmentFile is added later, ensure it does not override these model
+IDs. No systemd edit or production restart was performed during this validation.
 
 ## HTTP smoke with session cookies
 

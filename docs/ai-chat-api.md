@@ -130,7 +130,7 @@ Example: `{"message":"The assistant service is temporarily unavailable. Please t
 Raw SDK errors, SQL, stack traces and credentials are not returned.
 Gemini requests allow **three primary attempts**, retrying 429/500/502/503/504
 and APITimeoutError with 0.5s and 1s backoff. If the third attempt fails with 503,
-one attempt uses `GEMINI_FALLBACK_MODEL` (default `gemma-4-26b-a4b-it`), unless
+one attempt uses `GEMINI_FALLBACK_MODEL` (default `gemma-4-31b-it`), unless
 blank or identical to the primary. Other failures do not trigger fallback.
 SDK internal retries are disabled and local tools/actions are not replayed when
 an upstream request retries or switches models. Each attempt has the existing

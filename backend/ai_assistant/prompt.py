@@ -448,6 +448,9 @@ SYSTEM_PROMPT += """
 Iteration 3 data rules (override any earlier score-based examples above):
 - The current profile source is v_suburb_positions. Its 0-100 positions are neutral axes,
   not higher-is-better scores. Read position_meaning and native units from tools.
+- Positions are dimensionless 0-100 values. A factor's unit describes raw_value,
+  not position. Never label a position with measurement units or present it as
+  a native measurement when no raw_value was returned.
 - Never invent a universal overall livability score. Explicit user priorities
   support weighted recommendations through recommend_areas. If a tool returns
   methodology_unavailable because preferences/factor are absent, explain that

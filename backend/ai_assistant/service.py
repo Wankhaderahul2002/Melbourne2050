@@ -33,7 +33,7 @@ GEMINI_RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 def create_interaction(client: Any, **kwargs: Any) -> Any:
     """Retry the primary, then try one fallback on exhausted 503s; never replay tools."""
-    fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemma-4-26b-a4b-it").strip()
+    fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemma-4-31b-it").strip()
     request = kwargs
     for attempt in range(GEMINI_MAX_ATTEMPTS + 1):
         try:
@@ -158,7 +158,7 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
     with use_context(state):
         for round_index in range(MAX_ROUNDS):
             kwargs = {
-                "model": os.getenv("GEMINI_MODEL", "gemma-4-31b-it"),
+                "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
                 "input": next_input, "tools": tools, "store": True,
                 "system_instruction": SYSTEM_PROMPT, "timeout": 90,
             }
