@@ -875,6 +875,131 @@ Validation-error response: `400 Bad Request`
 
 ## TODOs
 
+### AI assistant database query layer (iteration 3)
+
+For POST `/api/ai/chat/`, cookie/session behavior, action schemas, error responses
+and frontend handoff, see [AI chat API contract](ai-chat-api.md).
+
+The assistant's Python tools use `ai_assistant.repository.Repository` and
+`ai_assistant.data_service.DataService`. This is a local function contract, not a
+new HTTP endpoint. The source is the October 5, 2026 **Melbourne 2050 — database
+reference**, together with its ER diagram.
+
+The `repository.execute_read(sql, parameters)` adapter uses Django's configured
+connection and bound query parameters, returning dictionaries keyed by cursor
+column names. Authorised execution no longer requires `AI_ASSISTANT_DB_ENABLED`.
+Only single SELECT, SHOW, DESCRIBE or DESC statements are accepted; write statements,
+comments, semicolons, INTO and FOR UPDATE are rejected. SQL templates are owned by
+the repository, with user values bound separately. Connection failures raise
+sanitised errors, never substitute empty results.
+
+`get_area_scores` now reads the verified `v_suburb_positions` view, with
+`timeline_year` used for year validation. The reusable
+`ai_assistant.data_service.resolve_area(area)` matches in this order: exact SA2
+code, exact canonical name, exact short name, partial canonical name, partial
+short name. Names are case-insensitive and trimmed; partial queries bind literal
+substrings using INSTR, so percent/underscore characters are not SQL wildcards.
+The first non-empty priority wins, but multiple SA2s at that priority are never
+automatically narrowed. Results are `resolved` (canonical `area`, `sa2_code`,
+`suburb_id`), `ambiguous` (`query`, `matches`, clarification `message`), or
+`not_found` (`query`, empty `matches`, helpful `message`).
+
+Data tools and `select_area` share this resolution logic. Existing DataService
+tools reuse their loaded suburb metadata; view-based scores and selection use
+the verified view identities. Python data functions raise `AreaResolutionError`
+for unresolved identities, with the structured outcome in `.result`. The
+dispatcher converts that exception into a normal tool result. Real database
+failures remain separate. The fact query binds the resolved SA2 code and year;
+duplicate rows fail instead of selecting an arbitrary record. Selection actions
+contain the canonical name and code; conflicting supplied identifiers fail.
+
+The chat service sends ambiguity to Gemini with `is_error=false`, stops further
+tool execution in that turn, and returns the resolver's clarification question.
+It retains the candidates in session state until the user names one canonical
+area or supplies its SA2 code. A vague "yes" repeats the question. The selected
+code replaces the original ambiguous name in subsequent tool arguments for the
+pending request. `reset_context=true` starts a new conversation instead.
+
+Offline resolver, conversation and executor checks from `backend`:
+
+```bash
+python -m unittest ai_assistant.test_function_framework ai_assistant.test_chat.ChatServiceTests ai_assistant.test_chat.DjangoExecutorTests -v
+```
+
+Read-only resolution and tool-result checks on EC2 from `backend`:
+
+```bash
+python manage.py shell -c "import json; from ai_assistant.data_service import resolve_area; print(json.dumps(resolve_area('Clayton'), indent=2))"
+python manage.py shell -c "import json; from ai_assistant.dispatcher import execute_function; print(json.dumps(execute_function('get_area_scores', {'area': 'Clayton', 'year': 2042}), indent=2))"
+```
+
+Run its read-only live test from `backend` on EC2 with the environment activated:
+
+```bash
+python -m ai_assistant.test_get_area_scores_rds --run-on-ec2
+```
+
+The test selects a real SA2 with a 2042 view row and verifies the transformed
+response against that row. It is not run locally.
+
+All multi-area profiles now use batched `v_suburb_positions` queries with bound
+canonical codes and years. Identity resolution uses the same view. Authored
+metadata still uses the existing documented `timeline_year`, `factor`,
+`factor_option`, `position_method`, `suburb_position`, `preference_set` and
+`preference_weight` tables. No detail-view fields or Iteration 2 scores are assumed.
+No data function writes to the database or runs migrations.
+
+Response semantics:
+
+- `get_area_scores` keeps canonical identity, location, year, `overall_score: null`,
+  seven nullable factor positions and full `data_quality`. Housing alone exposes
+  `raw_value` from `housing_rent`; no unexposed raw indicators are inferred.
+- Compare/search/ranking profiles share that transformation. Quality aggregates
+  still cover the full area/year when factor subsets are returned. Zero is valid;
+  nulls remain null. A wholly absent timeline observation has `not_recorded`
+  availability and unknown quality flags, not false flags or invented zero values.
+- `compare_areas` returns all resolved areas or a structured ambiguity outcome.
+  Timeseries uses actual timeline years, chronological order and projection flags.
+- Search thresholds remain inclusive 0?100 position bounds, not native-unit budgets.
+  Every selected/constrained factor must be available. Ordering is by SA2 code.
+- `get_top_areas(factor=...)` orders highest numeric positions with stable SA2 ties.
+  Missing factor returns `methodology_unavailable`, never an implicit preference.
+- Change rankings calculate `delta = end_position - start_position`, excluding
+  missing endpoints. `improvement`/`decline` alias numerical increase/decrease and
+  carry neutral semantics; percentile changes are not native-unit improvements.
+- Recommendations implement the actively used frontend `calculateLiveabilityScore`:
+  `Math.round(sum(position * priority) / sum(priority))`, included priorities 1?5.
+  Exclusions do not contribute; missing included factors exclude the candidate.
+  Return `recommendation_score`, effective weights, ranks and methodology. The
+  existing authored frontend CBD metadata is reused for eligibility/tie ordering.
+- Similarity uses equal-weight Euclidean distance on selected positions, excluding
+  the reference and incomplete candidates. Lower distance means more similar,
+  not better. An incomplete reference returns no matches and an explicit status.
+- Metadata includes DB years/projection flags, factor definitions, aliases,
+  `position_semantics` and methodology. `position_factors` distinguishes usable
+  active view keys from legacy metadata. Stored defaults are never silently used.
+- Data access and integrity errors remain sanitised. Area ambiguity is returned
+  conversationally through the dispatcher and service; Gemini cannot choose a match.
+- UI actions remain allowlisted requests. `show_top_areas` returns both evidence
+  and an action; the service preserves the public HTTP envelope. Session context
+  distinguishes requested state from frontend confirmation and supports reset.
+
+See [the implementation/deployment report](ai-assistant-release.md) for the exact
+formula source, parity tests, API details, copy manifest and individual EC2 tests.
+
+Offline validation from the repository root:
+
+```powershell
+py -3.13 -m unittest discover -s backend/ai_assistant -p test_function_framework.py -v
+```
+
+The tests use synthetic fixtures and an in-memory SQLite executor for the shared
+SELECT syntax, adapting `%s` placeholders only inside the test executor. They do
+not connect to RDS or call Gemini. These checks verify query relationships and
+transformations, not the deployed MySQL schema or live permissions.
+
+### Existing backend work
+
 - Continue replacing temporary data paths with Rui's final DS/AI implementation
   where needed.
 - Replace the temporary CSV-backed area repository with the final MySQL/database

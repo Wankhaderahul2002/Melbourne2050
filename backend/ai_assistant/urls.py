@@ -1,0 +1,7 @@
+"""Assistant URL patterns mounted at /api/ai/."""
+
+from django.urls import path
+
+from .views import ChatView
+
+urlpatterns = [path("chat/", ChatView.as_view(), name="ai-chat")]
