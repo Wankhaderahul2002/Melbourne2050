@@ -54,7 +54,8 @@ class InstalledSDKRetryTests(unittest.TestCase):
                     with self.assertRaises(ChatError) as caught:
                         create_interaction(module.client, model="test-only", input="test", timeout=90)
                     self.assertEqual(len(requests), expected)
-                    self.assertEqual(caught.exception.status, 503 if expected >= 3 else 502)
+                    expected_status = 429 if status == 429 else 503 if expected >= 3 else 502
+                    self.assertEqual(caught.exception.status, expected_status)
                     self.assertEqual([item.args[0] for item in sleep.call_args_list], [0.5, 1.0] if expected >= 3 else [])
                     self.assertTrue(all(request.extensions["timeout"]["read"] == 90 for request in requests))
                     self.assertEqual([json.loads(request.content)["model"] for request in requests],
