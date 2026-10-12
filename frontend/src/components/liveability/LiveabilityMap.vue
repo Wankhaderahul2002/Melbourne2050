@@ -52,6 +52,7 @@ const mapContainer = ref(null)
 let map = null
 let mapLoaded = false
 let hoverPopup = null
+let resizeObserver = null
 
 let compareMarkerA = null
 let compareMarkerB = null
@@ -735,7 +736,7 @@ function updateFillPaint() {
 }
 
 function addAreaLayers() {
-  if (!map|| !mapLoaded || !props.areas) {
+  if (!map || !mapLoaded || !props.areas) {
     return
   }
 
@@ -760,8 +761,8 @@ function addAreaLayers() {
   }
 
   map.addSource('liveability-areas', {
-      type: 'geojson',
-      data: geoJson,
+    type: 'geojson',
+    data: geoJson,
   })
 
   /* SCORE FILL */
@@ -840,7 +841,7 @@ function addAreaLayers() {
       'line-color': '#69736f',
       'line-width': 1.2,
       'line-opacity': 0.75,
-      'line-dasharray': [ 2, 1.5, ],
+      'line-dasharray': [2, 1.5,],
     },
   })
 
@@ -1029,53 +1030,53 @@ function addAreaLayers() {
       focusSelectedArea(sa2Code)
 
       emit('area-selected', {
-          sa2_code:
-            sa2Code,
-
+        sa2_code:
           sa2Code,
 
-          name:
+        sa2Code,
+
+        name:
           properties.name ??
           'Selected area',
 
-          liveability_score:
+        liveability_score:
           properties.hasData ? Number(properties.score) : null,
 
-          score:
+        score:
           properties.hasData ? Number(properties.score) : null,
 
-          category: properties.scoreCategory,
-          category_label: properties.categoryLabel,
+        category: properties.scoreCategory,
+        category_label: properties.categoryLabel,
 
-          has_data: Boolean(properties.hasData),
-          is_filtered_out: Boolean(properties.isFilteredOut),
+        has_data: Boolean(properties.hasData),
+        is_filtered_out: Boolean(properties.isFilteredOut),
 
-          rank: properties.rank ?? null,
+        rank: properties.rank ?? null,
 
-          is_recommended: Boolean(properties.isRecommended),
+        is_recommended: Boolean(properties.isRecommended),
 
-          factor_matches: {
-            population: properties.populationMatch,
-            housing: properties.housingMatch,
-            environment: properties.environmentMatch,
-            green_space: properties.greenSpaceMatch,
-            education: properties.educationMatch,
-            healthcare: properties.healthcareMatch,
-            transport: properties.transportMatch,
-          },
+        factor_matches: {
+          population: properties.populationMatch,
+          housing: properties.housingMatch,
+          environment: properties.environmentMatch,
+          green_space: properties.greenSpaceMatch,
+          education: properties.educationMatch,
+          healthcare: properties.healthcareMatch,
+          transport: properties.transportMatch,
+        },
 
-          factor_scores: {
-            population: properties.populationMatch,
-            housing: properties.housingMatch,
-            environment: properties.environmentMatch,
-            green_space: properties.greenSpaceMatch,
-            education: properties.educationMatch,
-            healthcare: properties.healthcareMatch,
-            transport: properties.transportMatch,
-          },
+        factor_scores: {
+          population: properties.populationMatch,
+          housing: properties.housingMatch,
+          environment: properties.environmentMatch,
+          green_space: properties.greenSpaceMatch,
+          education: properties.educationMatch,
+          healthcare: properties.healthcareMatch,
+          transport: properties.transportMatch,
+        },
 
-          properties,
-        })
+        properties,
+      })
     },
   )
 
@@ -1104,15 +1105,21 @@ onMounted(() => {
   map = new mapboxgl.Map({
     container: mapContainer.value,
 
-      style:
-        'mapbox://styles/mapbox/light-v11',
+    style:
+      'mapbox://styles/mapbox/light-v11',
 
     center: [144.9631, -37.8136],
-      zoom: 8.5,
+    zoom: 8.5,
 
-      minZoom: 7,
-      maxZoom: 16,
-    })
+    minZoom: 7,
+    maxZoom: 16,
+  })
+
+  if (mapContainer.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => { map?.resize() })
+
+    resizeObserver.observe(mapContainer.value)
+  }
 
   hoverPopup =
     new mapboxgl.Popup({
@@ -1127,14 +1134,14 @@ onMounted(() => {
   )
 
   map.on('load', () => {
-      mapLoaded = true
-      addAreaLayers()
+    mapLoaded = true
+    addAreaLayers()
 
     const selectedCode = getSelectedAreaCode()
 
-      if (selectedCode) {
+    if (selectedCode) {
       focusSelectedArea(selectedCode)
-      }
+    }
   })
 })
 
@@ -1206,7 +1213,8 @@ onUnmounted(() => {
   hoverPopup?.remove()
   hoverPopup = null
   removeCompareMarkers()
-
+  resizeObserver?.disconnect()
+  resizeObserver = null
   map?.remove()
 
   map = null
