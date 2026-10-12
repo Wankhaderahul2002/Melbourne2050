@@ -146,6 +146,8 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
     if selected:
         next_input += f"\nConfirmed area: {selected['area']}; use SA2 code {selected['sa2_code']} for the pending request."
     tools = select_tools(message, state, resume=selected is not None)
+    search_only = {tool["name"] for tool in tools} == {"search_areas"}
+    completed_search = None
     include_methodology = wants_methodology(message) or bool(
         selected and state.get("model_tool_context", {}).get("include_methodology")
     )
@@ -159,12 +161,12 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
         for round_index in range(MAX_ROUNDS):
             kwargs = {
                 "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
-                "input": next_input, "tools": tools, "store": True,
+                "input": next_input, "tools": [] if completed_search else tools, "store": True,
                 "system_instruction": SYSTEM_PROMPT, "timeout": 90,
             }
             if previous_id:
                 kwargs["previous_interaction_id"] = previous_id
-            if round_index == MAX_ROUNDS - 1 or clarification:
+            if round_index == MAX_ROUNDS - 1 or clarification or completed_search:
                 kwargs["generation_config"] = {"tool_choice": "none"}
             response = create_interaction(client, **kwargs)
             previous_id = getattr(response, "id", None)
@@ -184,6 +186,10 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                     raise ChatError("The assistant returned no explanation.", "empty_model_response")
                 state["previous_interaction_id"] = previous_id
                 return {"message": text.strip(), "actions": actions, "data": data or None}, state
+            if completed_search:
+                # A completed search has no remaining tool work. Never replay it
+                # if the model ignores the final-response-only request.
+                raise ChatError("The assistant requested an unexpected extra tool step.", "invalid_model_response")
             if round_index == MAX_ROUNDS - 1 or len(call_ids) + len(calls) > MAX_TOOL_CALLS:
                 raise ChatError("The assistant needed too many tool steps. Please narrow the request.", "tool_limit")
             next_input = []
@@ -202,7 +208,13 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                     if isinstance(arguments.get("areas"), list):
                         arguments["areas"] = [selected["sa2_code"] if isinstance(area, str) and area.strip().casefold() in aliases
                                               else area for area in arguments["areas"]]
-                result, is_error = (clarification, False) if clarification else tool_result(name, arguments)
+                reused_search = (search_only and completed_search is not None and name == "search_areas"
+                                 and arguments == completed_search[0])
+                if reused_search:
+                    # Parallel duplicate calls still need a result for each call ID.
+                    result, is_error = deepcopy(completed_search[1]), False
+                else:
+                    result, is_error = (clarification, False) if clarification else tool_result(name, arguments)
                 if isinstance(result, dict) and result.get("status") in ("ambiguous", "not_found"):
                     clarification = result
                 try:
@@ -222,6 +234,10 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                 if len(encoded.encode("utf-8")) > MAX_RESULT_BYTES:
                     result = {"error": {"code": "result_too_large", "message": "Narrow the request to fewer areas or factors."}}
                     encoded, is_error = json.dumps(result), True
+                if search_only and name == "search_areas" and not is_error and isinstance(result.get("matches"), list):
+                    # Empty matches are a valid completed search, not a reason to
+                    # relax constraints or start another metadata/UI-state cycle.
+                    completed_search = (deepcopy(arguments), deepcopy(result))
                 # Compact only the model's copy; API evidence and UI actions use
                 # the full validated result below. Retries reuse this same input.
                 encoded = json.dumps(compact_result(
@@ -236,7 +252,7 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                 elif not is_error and name == "show_top_areas" and "actions" in result:
                     emitted = result["actions"]
                     data.append({"function": name, "result": result["data"]})
-                else:
+                elif not reused_search:
                     data.append({"function": name, "result": result})
                 for action in emitted:
                     apply_ui_action(action)

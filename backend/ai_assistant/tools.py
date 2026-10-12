@@ -73,7 +73,14 @@ TOOLS = [
     ),
     _tool(
         "search_areas",
-        "Use for explicit inclusive min/max thresholds on neutral 0-to-100 positions. "
+        "Find areas satisfying inclusive min/max thresholds on neutral 0-to-100 positions. "
+        "For qualitative 'strong'/'high' factor searches without numeric bounds, use min=70 "
+        "for each named factor and disclose this search assumption, not a quality rating. "
+        "Explicit user bounds take precedence. Combine all constraints in ONE call and "
+        "pass the named factor keys in factors to avoid filtering on unrelated missing data. "
+        "Use an explicit year directly; the backend checks coverage. No preparatory "
+        "metadata or UI-state call is needed when year/factors are supplied. "
+        "Explain the returned matches once; empty matches do not justify relaxing bounds. "
         "Do not translate a native-unit rent budget into a percentile. Areas missing "
         "any selected or constrained factor are excluded.",
         {"year": YEAR, "constraints": {

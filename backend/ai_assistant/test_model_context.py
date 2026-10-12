@@ -153,6 +153,22 @@ class SelectionTests(unittest.TestCase):
                         "No methodology, just the results", "Compare Clayton and Beta without methodology"):
             self.assertFalse(wants_methodology(message))
 
+    def test_qualitative_searches_with_year_need_only_search_tool(self):
+        for message in (
+            "Find areas in 2042 with strong transport and healthcare.",
+            "Find areas with high healthcare in 2032.",
+            "Find areas with strong transport, green space and education in 2042.",
+            "Find areas in 2042 with transport above 80 and healthcare at least 60.",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(self.names(message), {"search_areas"})
+
+    def test_search_helpers_are_available_only_when_needed(self):
+        self.assertIn("get_ui_state", self.names("Find areas with high healthcare in the current year."))
+        self.assertIn("get_data_metadata", self.names("Find areas with high healthcare in 2032 and explain the methodology."))
+        self.assertNotIn("search_areas", self.names("Which areas have the highest transport positions in 2042?"))
+        self.assertNotIn("search_areas", self.names("How does transport change over time in Clayton - Central?"))
+
 
 class UIIntentRegressionTests(unittest.TestCase):
     def model_for_action(self, name, arguments, expected):

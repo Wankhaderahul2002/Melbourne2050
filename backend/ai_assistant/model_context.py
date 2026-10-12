@@ -107,7 +107,8 @@ def select_tools(message: str, state: dict, *, resume: bool = False) -> list[dic
     if top:
         names.add("get_top_areas")
     if _matches(r"\b(above|below|at least|at most|thresholds?|minimum|maximum|between \d+|higher than|lower than)\b|[<>]=?\s*\d|"
-                r"\b(find|search|filter)\b.*\b(constraints?|conditions?|requirements?)\b", message):
+                r"\b(find|search|filter)\b.*\b(constraints?|conditions?|requirements?)\b|"
+                r"\b(find|search|filter)\b.*\b(areas?|suburbs?|places?)\b.*\b(strong|high)\b", message):
         names.add("search_areas")
 
     ui_tools = _ui_tool_names(message, top=top)
@@ -141,7 +142,10 @@ def select_tools(message: str, state: dict, *, resume: bool = False) -> list[dic
 
     # Data calls may need years/definitions; UI state resolves references and
     # relative actions without guessing an area, year or active-factor list.
-    if names - {"reset_view", "get_ui_state"}:
+    # Search validates its own year/factors and returns interpretation evidence.
+    # An explicit year and no contextual references need no preparatory calls.
+    self_contained_search = names == {"search_areas"} and _matches(r"\b20\d{2}\b", message) and not contextual
+    if names - {"reset_view", "get_ui_state"} and not self_contained_search:
         names.add("get_data_metadata")
         names.add("get_ui_state")
     return [tool for tool in TOOLS if tool["name"] in names]
