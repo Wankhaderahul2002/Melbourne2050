@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
 
-from . import service
+from . import functions, service
 from .model_context import compact_result, select_tools, wants_methodology
 from .tools import TOOLS
 from .test_gemma_function_calling import fixture_data
@@ -26,8 +26,8 @@ class SelectionTests(unittest.TestCase):
             ("What do Clayton's factor positions in 2042 tell us?", "get_area_scores"),
             ("Compare Clayton - Central and Clayton South in 2042", "compare_areas"),
             ("Clayton versus Box Hill in 2042", "compare_areas"),
-            ("Recommend three suburbs with transport priority 5", "recommend_areas"),
-            ("Where should I live?", "recommend_areas"),
+            ("Recommend three suburbs with transport priority 5", None),
+            ("Where should I live?", None),
             ("Find places similar to Clayton", "find_similar_areas"),
             ("Housing above 70 and healthcare at least 50", "search_areas"),
             ("Highest transport positions in 2042", "get_top_areas"),
@@ -46,7 +46,12 @@ class SelectionTests(unittest.TestCase):
         for message, expected in cases:
             with self.subTest(message=message):
                 chosen = select_tools(message, {})
-                self.assertIn(expected, {tool["name"] for tool in chosen})
+                names = {tool["name"] for tool in chosen}
+                if expected is None:
+                    self.assertNotIn("recommend_areas", names)
+                    self.assertFalse(names)
+                else:
+                    self.assertIn(expected, names)
                 self.assertLessEqual(len(chosen), 4)
                 self.assertTrue(all(any(tool is declaration for declaration in TOOLS) for tool in chosen))
         self.assertEqual(TOOLS, original)
@@ -119,9 +124,8 @@ class CompactEvidenceTests(unittest.TestCase):
 
     def test_recommendations_preserve_backend_ranking_scores_and_warning(self):
         with fixture_data():
-            result, _, model, _ = self.run_chat("Recommend three areas in 2042 with housing priority 3",
-                                              "recommend_areas", {"year": 2042, "weights": {"housing": 3}, "limit": 3})
-        public = result["data"][0]["result"]
+            public = functions.recommend_areas(2042, {"housing": 3}, limit=3)
+        model = compact_result("recommend_areas", public)
         self.assertIn("methodology", public)
         self.assertNotIn("methodology", model)
         self.assertEqual(model["warning"], public["warning"])
@@ -132,9 +136,9 @@ class CompactEvidenceTests(unittest.TestCase):
 
     def test_explicit_methodology_is_preserved_without_mutation(self):
         with fixture_data():
-            result, _, model, _ = self.run_chat("Recommend areas and explain the calculation methodology",
-                                              "recommend_areas", {"year": 2042, "weights": {"housing": 3}})
-        self.assertEqual(model, result["data"][0]["result"])
+            public = functions.recommend_areas(2042, {"housing": 3})
+        model = compact_result("recommend_areas", public, include_methodology=True)
+        self.assertEqual(model, public)
         self.assertIn("methodology", model)
         original = deepcopy(model)
         compact_result("recommend_areas", model)
