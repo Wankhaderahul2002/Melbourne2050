@@ -142,6 +142,27 @@ class ChatServiceTests(unittest.TestCase):
             self.assertEqual(get_ui_state()["selected_area"], "Alpha")
         self.assertIsNone(get_ui_state()["selected_area"])
 
+    def test_frontend_context_handles_missing_null_and_valid_dict(self) -> None:
+        frontend = {
+            "year": 2042,
+            "selected_factors": ["housing"],
+            "preferences": {"housing": {"user_value": 700}},
+            "importance": {"housing": 4},
+            "hard_limits": {"max_weekly_rent": 700},
+        }
+        cases = (({}, {}), ({"frontend_context": None}, {}),
+                 ({"frontend_context": frontend}, frontend))
+        for state, expected in cases:
+            with self.subTest(frontend_context=state.get("frontend_context", "missing")):
+                with use_context(state):
+                    snapshot = get_ui_state()
+                self.assertEqual(snapshot["frontend_context"], expected)
+                self.assertEqual(snapshot["year"], expected.get("year"))
+                self.assertEqual(snapshot["active_factors"], expected.get("selected_factors"))
+                self.assertEqual(snapshot["preferences"], expected.get("preferences", {}))
+                self.assertEqual(snapshot["importance"], expected.get("importance", {}))
+                self.assertEqual(snapshot["hard_limits"], expected.get("hard_limits", {}))
+
     def test_reset_clears_requested_state_without_claiming_frontend_execution(self):
         state = {"ui_state": {"selected_area": "Beta", "sa2_code": "100000003", "year": 2042, "active_factors": ["housing"]},
                  "previous_recommendations": [{"area": "Beta"}]}

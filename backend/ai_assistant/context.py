@@ -54,7 +54,7 @@ def get_ui_state() -> dict:
     """
     state = _state.get() or {}
     reported = state.get("ui_state", {})
-    frontend = state.get("frontend_context", {})
+    frontend = state.get("frontend_context") or {}
     current = state.get("requested_ui_state", reported)
     return deepcopy({
         "selected_area": current.get("selected_area"),
