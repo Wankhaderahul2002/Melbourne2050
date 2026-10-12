@@ -23,12 +23,34 @@ from .prompt import SYSTEM_PROMPT
 from .repository import DatabaseExecutionPending, DataAccessError, DataIntegrityError
 from .tools import TOOLS
 from .validators import validate_ui_action
+from .filter_actions import FILTER_ACTION_SCHEMAS
 
 MAX_ROUNDS = 4
 MAX_TOOL_CALLS = 16
 MAX_RESULT_BYTES = 500_000
 GEMINI_MAX_ATTEMPTS = 3
 GEMINI_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
+def conversational_message(text: str, actions: list, data: list) -> str:
+    """Keep structured output in its own fields and never confirm an unapplied edit."""
+    if actions:
+        return "I've requested those changes. The application will confirm once they are applied."
+    if any(item["function"] in FILTER_ACTION_SCHEMAS and "error" in item["result"] for item in data):
+        return "I couldn't request that setting change. Please choose a supported value or clarify the setting you want."
+    # Remove embedded machine blocks while retaining nearby evidence and warnings.
+    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    text = re.sub(r"\{(?:[^{}]|\{[^{}]*\})*\}", "", text)
+    text = re.sub(r"\[\s*\]", "", text)
+    text = re.sub(r"[ \t]{2,}", " ", text).strip()
+    internal_names = set(FUNCTION_HANDLERS) | {
+        "area_code", "match_type", "option_key", "target_position", "user_value",
+        "factor_matches", "is_top_5", "no_data_factors", "ui_action", "function_call",
+    }
+    machine_text = r"```|[\{\[]\s*[\"']|<[a-zA-Z][^>]*>|\b(?:" + "|".join(map(re.escape, sorted(internal_names))) + r")\b"
+    if not text or re.search(machine_text, text):
+        return "I couldn't format that answer clearly. Please ask again."
+    return text.strip()
 
 
 def create_interaction(client: Any, **kwargs: Any) -> Any:
@@ -146,6 +168,7 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
     if selected:
         next_input += f"\nConfirmed area: {selected['area']}; use SA2 code {selected['sa2_code']} for the pending request."
     tools = select_tools(message, state, resume=selected is not None)
+    allowed_tool_names = {tool["name"] for tool in tools}
     search_only = {tool["name"] for tool in tools} == {"search_areas"}
     completed_search = None
     include_methodology = wants_methodology(message) or bool(
@@ -185,7 +208,7 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                 if not isinstance(text, str) or not text.strip():
                     raise ChatError("The assistant returned no explanation.", "empty_model_response")
                 state["previous_interaction_id"] = previous_id
-                return {"message": text.strip(), "actions": actions, "data": data or None}, state
+                return {"message": conversational_message(text, actions, data), "actions": actions, "data": data or None}, state
             if completed_search:
                 # A completed search has no remaining tool work. Never replay it
                 # if the model ignores the final-response-only request.
@@ -213,6 +236,9 @@ def chat(message: str, state: dict | None = None, client: Any = None) -> tuple[d
                 if reused_search:
                     # Parallel duplicate calls still need a result for each call ID.
                     result, is_error = deepcopy(completed_search[1]), False
+                elif name in FILTER_ACTION_SCHEMAS and name not in allowed_tool_names:
+                    # In particular, a soft rent edit must not produce a hard limit.
+                    result, is_error = {"error": {"code": "tool_not_available", "message": "That filter operation is not available for this request. Clarify the requested setting."}}, True
                 else:
                     result, is_error = (clarification, False) if clarification else tool_result(name, arguments)
                 if isinstance(result, dict) and result.get("status") in ("ambiguous", "not_found"):

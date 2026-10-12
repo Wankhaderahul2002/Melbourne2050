@@ -77,6 +77,33 @@ def _ui_tool_names(message: str, *, top: bool) -> set[str]:
     return names
 
 
+def filter_tool_names(message: str) -> set[str]:
+    """Preference edits take priority over historical change and area-search wording."""
+    factor = r"\b(rent|budget|housing|population|green[ _]space|schools?|education|healthcare|hospital|transport|environment|beach|cbd|factors?)\b"
+    if not _matches(factor, message):
+        return set()
+    names = set()
+    hard = _matches(r"\b(only consider|must[- ]have|hard (?:limits?|filters?)|exclude areas|strict(?:ly)?|no areas)\b|"
+                    r"\bremove\b.*\blimit\b", message)
+    importance = _matches(r"\b(importance|important|priorit(?:y|ies))\b", message)
+    edit = _matches(r"\b(change|set|update|prefer|increase|decrease|raise|lower|adjust|make|remove|add|drop|stop|exclude|include)\b", message)
+    if hard:
+        names.add("set_hard_limit")
+    elif importance and (edit or _matches(r"\b(no longer|not|anymore)\b", message)):
+        names.add("set_factor_importance")
+        if _matches(r"\b(no longer|not|anymore)\b", message):
+            names.add("set_active_factors")
+    elif edit:
+        if _matches(r"\b(remove|add|drop|exclude|include)\b", message):
+            names.add("set_active_factors")
+        elif _matches(r"\b(rent|budget|prefer|target|distance|density|green[ _]space|schools?|education|healthcare|transport|environment|beach)\b", message):
+            names.add("update_preference")
+    # Explanatory/history questions must retain their data tools.
+    if _matches(r"^\s*(how|why|what|which|has|did)\b", message):
+        return set()
+    return names | {"get_ui_state", "get_filter_options"} if names else set()
+
+
 def select_tools(message: str, state: dict, *, resume: bool = False) -> list[dict]:
     """Cheap, conservative intent routing; the model still chooses calls/arguments.
 
@@ -84,6 +111,14 @@ def select_tools(message: str, state: dict, *, resume: bool = False) -> list[dic
     follow-ups and explicit SA2 clarification; never reload all tools by default.
     """
     previous = set(state.get("model_tool_context", {}).get("tools", []))
+    filters = filter_tool_names(message)
+    if filters and not resume:
+        return [tool for tool in TOOLS if tool["name"] in filters]
+    if (state.get("frontend_context") and _matches(r"\b(my|current|these)\b.*\b(preferences?|matches|results|recommendations)\b", message)
+            and not wants_methodology(message)):
+        # Explain the explorer's existing personalised results, without replacing
+        # them with the older weighted-axis recommendation tool.
+        return [tool for tool in TOOLS if tool["name"] == "get_ui_state"]
     if _matches(r"^\s*(hi|hello|hey|thanks|thank you|bye)[!. ]*$", message):
         return []
     names = set()
@@ -167,7 +202,9 @@ def compact_result(name: str, result: dict, *, include_methodology: bool = False
     Values, nulls, zeroes, quality, errors and all ambiguity candidates survive.
     Methodology opt-in retains the full already-sanitised public evidence.
     """
-    if include_methodology or "error" in result or result.get("status") in {"ambiguous", "not_found"}:
+    if name == "get_filter_options" or include_methodology or "error" in result or result.get("status") in {"ambiguous", "not_found"}:
+        # This helper already returns a small settings contract. In particular,
+        # controls.position is a slider definition, not an area factor profile.
         return deepcopy(result)
     location_requested = _matches(r"\b(location|where|region|lga|council|coordinates?|latitude|longitude)\b", message)
 

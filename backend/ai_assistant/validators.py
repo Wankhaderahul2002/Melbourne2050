@@ -51,10 +51,15 @@ def validate_limit(limit: int) -> None:
 
 def validate_ui_action(value: dict, tool_name: str | None = None) -> None:
     """Enforce the frontend action allowlist; never accept code or extra fields."""
+    if __package__:
+        from .filter_actions import FILTER_ACTION_SCHEMAS, validate_filter_parameters
+    else:
+        from filter_actions import FILTER_ACTION_SCHEMAS, validate_filter_parameters
     schemas = {
         "select_area": {"area", "sa2_code"}, "set_year": {"year"},
         "set_active_factors": {"factors"}, "show_top_areas": {"year", "factor", "limit"},
         "reset_view": set(),
+        **FILTER_ACTION_SCHEMAS,
     }
     if not isinstance(value, dict) or set(value) != {"type", "action", "parameters"}:
         raise ValueError("Invalid UI action structure.")
@@ -63,6 +68,9 @@ def validate_ui_action(value: dict, tool_name: str | None = None) -> None:
             or tool_name is not None and name != tool_name
             or not isinstance(parameters, dict) or set(parameters) != schemas[name]):
         raise ValueError("Unsupported UI action or parameters.")
+    if name in FILTER_ACTION_SCHEMAS:
+        validate_filter_parameters(name, parameters)
+        return
     if name == "select_area":
         validate_non_empty_string(parameters["area"], "area")
         code = parameters["sa2_code"]

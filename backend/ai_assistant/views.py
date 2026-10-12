@@ -33,6 +33,8 @@ class ChatView(APIView):
         payload = serializer.validated_data
         try:
             state = {} if payload["reset_context"] else deepcopy(request.session.get(SESSION_KEY, {}))
+            if "context" in payload:
+                state["frontend_context"] = payload["context"]
             if "ui_state" in payload:
                 state["ui_state"] = payload["ui_state"]
                 state.pop("requested_ui_state", None)
