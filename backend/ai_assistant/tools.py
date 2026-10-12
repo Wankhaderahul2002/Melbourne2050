@@ -155,8 +155,12 @@ TOOLS = [
     ),
     _tool(
         "show_top_areas",
+        "Use for requests to open/show the Top Recommended Areas section in the application, "
+        "or display top areas. This is the supported UI action for that section. "
         "Retrieve the highest numeric positions using get_top_areas and request their "
-        "display. Returns ranking data and an allowlisted action. A factor is needed; "
+        "display. Returns ranking data and an allowlisted action. Read get_ui_state for "
+        "an omitted year/factor; a single active factor can supply the factor. Ask for "
+        "missing or ambiguous arguments rather than claiming no interface access. A factor is needed; "
         "there is no implicit overall ranking or frontend code execution.",
         {"year": YEAR, "factor": OPTIONAL_FACTOR, "limit": LIMIT}, ["year"],
     ),

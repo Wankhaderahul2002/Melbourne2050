@@ -59,12 +59,77 @@ class SelectionTests(unittest.TestCase):
         self.assertNotIn("get_area_timeseries", self.names("Change the year to 2042"))
         self.assertNotIn("get_top_areas", self.names("Recommend the top five areas for housing"))
 
+    def test_ui_intents_offer_only_the_relevant_action(self):
+        cases = [
+            ("Use only Housing and Transport.", "set_active_factors"),
+            ("Show me 2042.", "set_year"),
+            ("Select Clayton - Central.", "select_area"),
+            ("Open the Top Recommended Areas section.", "show_top_areas"),
+            ("Open the Top Recommended Areas section in the application.", "show_top_areas"),
+            ("Reset the map.", "reset_view"),
+            ("Reset the view.", "reset_view"),
+            ("Show the top areas.", "show_top_areas"),
+        ]
+        for message, action in cases:
+            with self.subTest(message=message):
+                helpers = set() if action == "reset_view" else {"get_data_metadata", "get_ui_state"}
+                self.assertEqual(self.names(message), {action} | helpers)
+
+    def test_ui_control_variants_do_not_offer_unrelated_actions(self):
+        cases = {
+            "select_area": ["Open Clayton - Central.", "Take me to Clayton - Central.",
+                            "Navigate to Clayton - Central.", "Go to Clayton - Central."],
+            "set_year": ["Switch to 2042.", "Set the year to 2042.", "Change the year to 2042."],
+            "set_active_factors": ["Can you use only Housing and Transport?",
+                                   "Use only Housing and Transport on the map.",
+                                   "Only show Housing and Transport.", "Show me Housing and Transport.",
+                                   "Restrict the active factors to Housing and Transport.",
+                                   "Limit the displayed factors to Housing and Transport.", "Hide housing."],
+            "show_top_areas": ["Navigate to the Top Recommended Areas section.",
+                               "Go to the Top Recommended Areas section.",
+                               "Please show me the Top Recommended Areas.", "Show the top five areas for transport."],
+            "reset_view": ["Go back to the default view.", "Clear the map.", "Reset everything."],
+            "get_ui_state": ["Which factors are active?", "What area is selected?",
+                             "Show my current active factors.", "Display the current year."],
+        }
+        for action, messages in cases.items():
+            for message in messages:
+                with self.subTest(action=action, message=message):
+                    helpers = set() if action in {"reset_view", "get_ui_state"} else {"get_data_metadata", "get_ui_state"}
+                    self.assertEqual(self.names(message), {action} | helpers)
+
+    def test_navigation_label_does_not_mask_explicit_recommendation_requests(self):
+        helpers = {"get_data_metadata", "get_ui_state"}
+        self.assertEqual(self.names("Open the Top Recommended Areas section."), {"show_top_areas"} | helpers)
+        self.assertEqual(self.names("Recommend the top five areas for housing."), {"recommend_areas"} | helpers)
+        self.assertEqual(self.names("Recommend areas for housing and limit the results to three."),
+                         {"recommend_areas"} | helpers)
+        self.assertEqual(self.names("Open the Top Recommended Areas section and recommend three areas for transport."),
+                         {"show_top_areas", "recommend_areas"} | helpers)
+
+    def test_use_factor_intent_is_case_insensitive_and_not_generic_data_use(self):
+        for message in ("use only housing and transport", "Please use Housing and Transport.",
+                        "Only use HOUSING and TRANSPORT."):
+            with self.subTest(message=message):
+                self.assertEqual(self.names(message), {"set_active_factors", "get_data_metadata", "get_ui_state"})
+        for message in ("Use housing to compare Clayton and Box Hill.",
+                        "What methodology does housing use?", "Use the data to explain Clayton's positions."):
+            with self.subTest(message=message):
+                self.assertNotIn("set_active_factors", self.names(message))
+
+    def test_current_ui_state_is_available_without_mutating_tools(self):
+        self.assertEqual(self.names("What is the current map showing?"), {"get_ui_state"})
+
     def test_compound_request_keeps_all_required_actions(self):
         chosen = self.names("Show me Clayton in 2042 with only housing and schools")
         self.assertTrue({"select_area", "set_year", "set_active_factors", "get_ui_state"} <= chosen)
         chosen = self.names("Compare Clayton and Box Hill and open Clayton on the map")
         self.assertTrue({"compare_areas", "select_area"} <= chosen)
         self.assertNotIn("reset_view", chosen)
+        self.assertEqual(self.names("Use only Housing and Transport and select Clayton - Central."),
+                         {"set_active_factors", "select_area", "get_data_metadata", "get_ui_state"})
+        self.assertEqual(self.names("Open the Top Recommended Areas section and select Clayton - Central."),
+                         {"show_top_areas", "select_area", "get_data_metadata", "get_ui_state"})
 
     def test_followups_resume_previous_intent_and_new_requests_replace_it(self):
         state = {"model_tool_context": {"tools": ["compare_areas", "get_data_metadata", "get_ui_state"]}}
@@ -87,6 +152,98 @@ class SelectionTests(unittest.TestCase):
         for message in ("Why recommend Clayton?", "Explain Clayton's factor positions", "Compare these two areas",
                         "No methodology, just the results", "Compare Clayton and Beta without methodology"):
             self.assertFalse(wants_methodology(message))
+
+
+class UIIntentRegressionTests(unittest.TestCase):
+    def model_for_action(self, name, arguments, expected):
+        """Fail if the filtered declarations omit the requested native tool."""
+        client = Mock()
+
+        def create(**request):
+            self.assertIn(name, {tool["name"] for tool in request["tools"]})
+            if isinstance(request["input"], str):
+                return response(name, arguments)
+            returned = request["input"][0]
+            self.assertEqual(returned["name"], name)
+            self.assertFalse(returned["is_error"])
+            result = json.loads(returned["result"][0]["text"])
+            self.assertNotIn("error", result)
+            self.assertEqual(result["actions"] if name == "show_top_areas" else [result], [expected])
+            return NS(steps=[], output_text=f"Requested {name} on the interface.", id="final")
+
+        client.interactions.create.side_effect = create
+        return client
+
+    def test_use_only_housing_and_transport_from_empty_state(self):
+        expected = {"type": "ui_action", "action": "set_active_factors",
+                    "parameters": {"factors": ["housing", "transport"]}}
+        client = self.model_for_action("set_active_factors", {"factors": ["housing", "transport"]}, expected)
+        with fixture_data(), patch.object(service, "get_client", return_value=client):
+            state = {}
+            result, state = service.chat("Use only Housing and Transport.", state)
+        self.assertEqual(set(result), {"message", "actions", "data"})
+        self.assertEqual(result["actions"], [expected])
+        self.assertEqual(state["requested_ui_state"]["active_factors"], ["housing", "transport"])
+        self.assertEqual(state["pending_actions"], [expected])
+        self.assertNotIn("tool_not_available", json.dumps(result))
+        self.assertNotRegex(result["message"].lower(), r"cannot|can't|lack.*access|unavailable")
+        self.assertEqual(client.interactions.create.call_count, 2)
+
+    def test_other_ui_intents_complete_the_existing_tool_cycle(self):
+        cases = [
+            ("Show me 2042.", "set_year", {"year": 2042}, {"year": 2042}, {}),
+            ("Select Clayton - Central.", "select_area", {"area": "Clayton - Central"},
+             {"area": "Clayton - Central", "sa2_code": "100000001"}, {}),
+            ("Reset the map.", "reset_view", {}, {}, {}),
+            ("Reset the view.", "reset_view", {}, {}, {}),
+            # Ranking needs an explicit factor/year, supplied by the existing UI state.
+            ("Show the top areas.", "show_top_areas", {"year": 2042, "factor": "housing", "limit": 5},
+             {"year": 2042, "factor": "housing", "limit": 5},
+             {"ui_state": {"year": 2042, "active_factors": ["housing"]}}),
+        ]
+        with fixture_data():
+            for message, name, arguments, parameters, state in cases:
+                with self.subTest(message=message):
+                    expected = {"type": "ui_action", "action": name, "parameters": parameters}
+                    client = self.model_for_action(name, arguments, expected)
+                    with patch.object(service, "get_client", return_value=client):
+                        result, updated = service.chat(message, state)
+                    self.assertEqual(result["actions"], [expected])
+                    self.assertEqual(updated["pending_actions"], [expected])
+                    self.assertNotIn("tool_not_available", json.dumps(result))
+                    self.assertEqual(client.interactions.create.call_count, 2)
+
+    def test_open_top_recommended_section_reads_context_then_returns_action(self):
+        expected = {"type": "ui_action", "action": "show_top_areas",
+                    "parameters": {"year": 2042, "factor": "housing", "limit": 5}}
+        client = Mock()
+
+        def create(**request):
+            self.assertEqual({tool["name"] for tool in request["tools"]},
+                             {"show_top_areas", "get_data_metadata", "get_ui_state"})
+            if isinstance(request["input"], str):
+                return response("get_ui_state", ident="state")
+            returned = request["input"][0]
+            self.assertFalse(returned["is_error"])
+            result = json.loads(returned["result"][0]["text"])
+            if returned["name"] == "get_ui_state":
+                self.assertEqual(result["year"], 2042)
+                self.assertEqual(result["active_factors"], ["housing"])
+                return response("show_top_areas", {"year": result["year"], "factor": result["active_factors"][0]}, ident="top")
+            self.assertEqual(result["actions"], [expected])
+            return NS(steps=[], output_text="Requested the Top Recommended Areas display.", id="final")
+
+        client.interactions.create.side_effect = create
+        with fixture_data():
+            result, state = service.chat("Open the Top Recommended Areas section in the application.",
+                                         {"ui_state": {"year": 2042, "active_factors": ["housing"]}}, client)
+        self.assertEqual(set(result), {"message", "actions", "data"})
+        self.assertEqual(result["actions"], [expected])
+        self.assertEqual(result["data"][-1]["function"], "show_top_areas")
+        self.assertEqual(state["pending_actions"], [expected])
+        self.assertNotIn("tool_not_available", json.dumps(result))
+        self.assertNotRegex(result["message"].lower(), r"cannot|can't|lack.*access|unavailable")
+        self.assertEqual(client.interactions.create.call_count, 3)
 
 
 class CompactEvidenceTests(unittest.TestCase):

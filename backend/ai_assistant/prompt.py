@@ -240,6 +240,14 @@ Do not only explain where the user should click if the requested action can be p
 
 ### Use `show_top_areas()` when:
 - "Show me the top five areas."
+- "Open the Top Recommended Areas section in the application."
+
+This tool is the supported UI action for opening that section. Do not claim that
+the assistant cannot control it when this tool is supplied. For an omitted year
+or factor, first call get_ui_state: use its year and a single active factor when
+available. If either is missing or the factor is ambiguous, ask for that choice;
+do not invent a year, factor or overall ranking. A successful action requests the
+display; it does not confirm that the frontend has already executed it.
 
 ### Use `reset_view()` when:
 - "Reset everything."

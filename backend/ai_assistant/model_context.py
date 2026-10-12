@@ -23,6 +23,60 @@ def wants_methodology(message: str) -> bool:
     )
 
 
+_CHANGE_VIEW = r"\bchange (the |my |active )?(year|factors|view|selection)\b|\bchange (it|this) to 20\d{2}\b"
+_UI_COMMAND = r"(?:show|display|open|select|navigate|switch|set|hide|reset|clear|enable|disable|take me|go to|go back)"
+_TOP_SECTION_NAVIGATION = (
+    r"\b(?:show|display|open|navigate(?:\s+to)?|go\s+to|take\s+me\s+to)\s+"
+    r"(?:me\s+)?(?:the\s+)?top\s+recommended\s+areas\b"
+)
+
+
+def _ui_tool_names(message: str, *, top: bool) -> set[str]:
+    """Route UI commands by their targets; keep compound actions independent."""
+    names = set()
+    factor_name = r"(?:factors?|housing|healthcare|transport|population|education|schools?|green[ _]space|climate|environment)"
+    factor_list = rf"{factor_name}(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+){factor_name})*"
+    polite = r"(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+    # Split only before another command, not between names in a factor list.
+    clauses = re.split(rf";|\b(?:and|then)\s+(?={polite}(?:{_UI_COMMAND}|use|change|restrict|limit)\b)", message, flags=re.IGNORECASE)
+    for clause in clauses:
+        # 'Show me how ...' asks for an explanation, not a map action.
+        ui_message = re.sub(r"\bshow (?:me )?(?:how|why|what|whether|if)\b", "", clause, flags=re.IGNORECASE)
+        if _matches(
+            rf"^\s*{polite}(?:show|display|list|read|get)\s+(?:me\s+)?(?:(?:the|my)\s+)?"
+            r"(?:(?:current|active|selected)\s+)+(?:ui\s+)?(?:state|settings|view|map|factors?|year|area|selection)[.!?\s]*$",
+            ui_message,
+        ):
+            names.add("get_ui_state")
+            continue
+        use_factors = _matches(
+            rf"^\s*{polite}(?:only\s+)?use\s+(?:only\s+)?{factor_list}(?:\s+factors?)?"
+            r"(?:\s+(?:on|in)\s+(?:the\s+)?(?:map|view|application))?[.!?\s]*$", ui_message,
+        )
+        restrict_factors = _matches(r"\b(?:restrict|limit)\s+(?:(?:the|my|active|displayed)\s+)*factors?\b", ui_message)
+        if not (use_factors or restrict_factors or _matches(_CHANGE_VIEW, ui_message)
+                or _matches(rf"\b{_UI_COMMAND}\b|\bdefault view\b", ui_message)):
+            continue
+        if _matches(r"\b(reset|default view)\b|\bclear (the )?(map|view|everything)\b", ui_message):
+            names.add("reset_view")
+            continue
+        if _matches(_TOP_SECTION_NAVIGATION, ui_message) or (top and _matches(r"\b(top|highest|rankings?|ranked|best)\b", ui_message)):
+            names.add("show_top_areas")
+            continue
+        if _matches(r"\b20\d{2}\b|\byear\b", ui_message):
+            names.add("set_year")
+        if _matches(rf"\b{factor_name}\b", ui_message):
+            names.add("set_active_factors")
+        # A year/factor command does not identify an area, even on the map.
+        controls_only = use_factors or restrict_factors or _matches(
+            rf"^\s*{polite}show (?:me )?(?:only )?(?:(?:the year )?20\d{{2}}|{factor_list})[.!?\s]*$",
+            ui_message,
+        )
+        if not controls_only and _matches(r"\b(open|select|navigate|take me|go to)\b|\bshow me\b|\bon (the )?map\b", ui_message):
+            names.add("select_area")
+    return names
+
+
 def select_tools(message: str, state: dict, *, resume: bool = False) -> list[dict]:
     """Cheap, conservative intent routing; the model still chooses calls/arguments.
 
@@ -35,12 +89,15 @@ def select_tools(message: str, state: dict, *, resume: bool = False) -> list[dic
     names = set()
     if _matches(r"\b(compar\w*|versus|vs|trade[ -]?offs?)\b|\b(difference|better)\b.*\b(between|than)\b", message):
         names.add("compare_areas")
+    # A named section is a navigation target, not a request to calculate a
+    # recommendation. Keep explicit recommendation requests elsewhere intact.
+    recommendation_message = re.sub(_TOP_SECTION_NAVIGATION, "", message, flags=re.IGNORECASE)
     if _matches(r"\b(recommend\w*|priorit\w*|preferences?|weights?|importance)\b|"
-                r"\bwhere\b.*\b(live|move)\b|\b(important|matters?|care)\b", message):
+                r"\bwhere\b.*\b(live|move)\b|\b(important|matters?|care)\b", recommendation_message):
         names.add("recommend_areas")
     if _matches(r"\b(similar\w*|alternatives?)\b|\b(areas?|suburbs?|places?) like\b", message):
         names.add("find_similar_areas")
-    change_view = _matches(r"\bchange (the |my |active )?(year|factors|view|selection)\b|\bchange (it|this) to 20\d{2}\b", message)
+    change_view = _matches(_CHANGE_VIEW, message)
     trend = not change_view and _matches(r"\b(trends?|timeseries|over time|over the years|changed?|changes|increas\w*|decreas\w*|improv\w*|declin\w*)\b|"
                      r"\b(getting|got) (better|worse)\b|\b20\d{2}\s*(?:to|[-–])\s*20\d{2}\b", message)
     if trend:
@@ -53,23 +110,10 @@ def select_tools(message: str, state: dict, *, resume: bool = False) -> list[dic
                 r"\b(find|search|filter)\b.*\b(constraints?|conditions?|requirements?)\b", message):
         names.add("search_areas")
 
-    # 'Show me how ...' asks for an explanation, not a map action.
-    ui_message = re.sub(r"\bshow (?:me )?(?:how|why|what|whether|if)\b", "", message, flags=re.IGNORECASE)
-    ui = change_view or _matches(r"\b(show|display|open|select|navigate|switch|set|hide|reset|clear|enable|disable)\b|"
-                                r"\b(take me|go back|default view)\b", ui_message)
-    if ui:
-        if _matches(r"\b(reset|default view)\b|\bclear (the )?(map|view|everything)\b", message):
-            names.add("reset_view")
-        elif top:
-            names.discard("get_top_areas")
-            names.add("show_top_areas")
-        else:
-            if _matches(r"\b20\d{2}\b|\byear\b", message):
-                names.add("set_year")
-            if _matches(r"\b(factors?|housing|healthcare|transport|population|education|schools?|green[ _]space|climate|environment)\b", message):
-                names.add("set_active_factors")
-            if _matches(r"\b(open|select|navigate|take me)\b|\bshow me\b|\bon (the )?map\b", message):
-                names.add("select_area")
+    ui_tools = _ui_tool_names(message, top=top)
+    names.update(ui_tools)
+    if "show_top_areas" in ui_tools:
+        names.discard("get_top_areas")
 
     metadata = wants_methodology(message) or _matches(
         r"\b(metadata|coverage|geographic|supported|available|definitions?|meaning|semantics)\b|"
