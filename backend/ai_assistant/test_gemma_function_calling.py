@@ -22,7 +22,6 @@ from . import service
 SCENARIOS = {
     "area": ("What do Clayton - Central's factor positions in 2042 tell us?", "get_area_scores"),
     "compare": ("Compare Clayton - Central and Clayton (North) - Notting Hill in 2042.", "compare_areas"),
-    "recommend": ("Recommend three areas in 2042 with priorities of 5 for transport, 3 for healthcare and 2 for green space.", "recommend_areas"),
     "ambiguity": ("What do Clayton's factor positions in 2042 tell us?", "get_area_scores"),
 }
 TOKEN_FIELDS = ("total_input_tokens", "total_output_tokens", "total_thought_tokens",
@@ -143,10 +142,6 @@ def run_scenario(name, recorded):
             check(result.get("overall_score") is None and bool(result.get("factors")), "Area evidence was incomplete.")
         elif name == "compare":
             check(len(result.get("areas", [])) == 2, "Comparison did not return two areas.")
-        elif name == "recommend":
-            check(bool(result.get("recommendations")), "No eligible recommendations; inspect data coverage.")
-            check(result.get("weights_used") == {"transport": 5, "healthcare": 3, "green_space": 2},
-                  "Model did not preserve the requested priorities.")
     report["native_function_calls"] = recorded.calls
     report.update(status="passed", **recorded.metrics())
     return report
@@ -186,12 +181,9 @@ class GemmaFlowTests(unittest.TestCase):
             self.assertEqual(request["model"], "gemini-3.5-flash-lite")
             self.assertLess(len(request["tools"]), len(service.TOOLS))
             self.assertIn(SCENARIOS[scenario][1], {tool["name"] for tool in request["tools"]})
-            self.assertEqual(request["system_instruction"], service.SYSTEM_PROMPT)
+            self.assertEqual(request["system_instruction"], service.build_system_instruction())
             self.assertEqual(request["timeout"], 90)
             self.assertNotIn("thinking_level", request.get("generation_config", {}))
-            if scenario == "recommend":
-                self.assertEqual({tool["name"] for tool in request["tools"]},
-                                 {"recommend_areas", "get_data_metadata", "get_ui_state"})
         for request in recorded.requests:
             if isinstance(request["input"], list):
                 for item in request["input"]:
@@ -212,10 +204,18 @@ class GemmaFlowTests(unittest.TestCase):
         self.run_mock("compare", [self.response("compare_areas", {
             "areas": ["Clayton - Central", "Clayton (North) - Notting Hill"], "year": 2042}), self.response()])
 
-    def test_recommend_uses_existing_backend_scores(self):
-        report = self.run_mock("recommend", [self.response("recommend_areas", {
-            "year": 2042, "weights": {"transport": 5, "healthcare": 3, "green_space": 2}, "limit": 3}), self.response()])
-        self.assertEqual(len(report["response"]["data"][0]["result"]["recommendations"]), 3)
+    def test_personalised_question_uses_supplied_results_without_scoring_tool(self):
+        client = Mock()
+        client.interactions.create.return_value = self.response()
+        state = {"frontend_context": {"results": {"areas": [{
+            "area_name": "Clayton - Central", "liveability_score": 81,
+            "rank": 3, "is_top_5": True, "factor_matches": {"transport": 92},
+        }]}}}
+        result, _ = service.chat("Why is this in my Top 5?", state, client)
+        request = client.interactions.create.call_args.kwargs
+        self.assertEqual(request["tools"], [])
+        self.assertIn('"liveability_score":81', request["input"])
+        self.assertEqual(result["data"], None)
 
     def test_ambiguity_and_selected_sa2_followup(self):
         report = self.run_mock("ambiguity", [

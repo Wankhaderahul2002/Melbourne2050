@@ -111,3 +111,4 @@ for number, (name, message) in enumerate(TESTS, start=1):
         print("\n❌ EXCEPTION")
         print(type(exc).__name__, str(exc))
         traceback.print_exc()
+

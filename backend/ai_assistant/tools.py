@@ -164,6 +164,7 @@ TOOLS = [
         "show_top_areas",
         "Use for requests to open/show the Top Recommended Areas section in the application, "
         "or display top areas. This is the supported UI action for that section. "
+        "Its ranking data is neutral factor positions, not personalised scores or ranks. "
         "Retrieve the highest numeric positions using get_top_areas and request their "
         "display. Returns ranking data and an allowlisted action. Read get_ui_state for "
         "an omitted year/factor; a single active factor can supply the factor. Ask for "
@@ -183,3 +184,4 @@ TOOLS = [
         "from frontend/session integration; never invent it.", {}, [],
     ),
 ]
+
