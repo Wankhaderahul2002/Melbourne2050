@@ -3,12 +3,14 @@ import { onMounted, ref } from 'vue'
 
 import AppNavbar from '@/components/AppNavbar.vue'
 import PageState from '@/components/PageState.vue'
+
 import HomeHero from '@/components/home/HomeHero.vue'
-import HomeStart from '@/components/home/HomeStart.vue'
-import HomeDiscovery from '@/components/home/HomeDiscovery.vue'
-import HomeTutorial from '@/components/home/HomeTutorial.vue'
+import HomeFactors from '@/components/home/HomeFactors.vue'
+import HomeFindMyFit from '@/components/home/HomeFindMyFit.vue'
+import HomeAIAssistant from '@/components/home/HomeAIAssistant.vue'
+import HomeExploration from '@/components/home/HomeExploration.vue'
 import HomeTimeline from '@/components/home/HomeTimeline.vue'
-import HomeTransparency from '@/components/home/HomeTransparency.vue'
+import HomeResultsGuide from '@/components/home/HomeResultsGuide.vue'
 import HomeFinalCTA from '@/components/home/HomeFinalCTA.vue'
 
 import { getHomeContent } from '@/services/home'
@@ -32,9 +34,7 @@ async function loadHomeContent() {
     home.value = response.data
   } catch (err) {
     console.error('Failed to load home content:', err)
-
-    error.value =
-      'We could not load the page content. Please try again.'
+    error.value = 'We could not load the page content. Please try again.'
   } finally {
     loading.value = false
   }
@@ -52,13 +52,14 @@ onMounted(loadHomeContent)
     <template v-else>
       <AppNavbar :project-name="home.project_name" :data-label="home.data_label" />
 
-      <main>
+      <main class="home-main">
         <HomeHero :home="home" />
-        <HomeStart :home="home" />
-        <HomeDiscovery :home="home" />
-        <HomeTutorial :home="home" />
+        <HomeFactors :home="home" />
+        <HomeFindMyFit :home="home" />
+        <HomeAIAssistant :home="home" />
+        <HomeExploration :home="home" />
         <HomeTimeline :home="home" />
-        <HomeTransparency :home="home" />
+        <HomeResultsGuide :home="home" />
         <HomeFinalCTA :home="home" />
       </main>
     </template>
@@ -68,5 +69,11 @@ onMounted(loadHomeContent)
 <style scoped>
 .home-page {
   min-height: 100vh;
+  background: var(--color-bg);
+}
+
+.home-main {
+  width: 100%;
+  overflow: hidden;
 }
 </style>
