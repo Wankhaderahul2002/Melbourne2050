@@ -1,756 +1,424 @@
-Melbourne 2050
+# Melbourne 2050
 
-An interactive liveability platform for exploring how population growth, housing conditions, climate and environmental change may shape Greater Melbourne between 2026 and 2050.
+Melbourne 2050 is a liveability decision-support application that helps young adults explore Greater Melbourne areas based on their personal preferences, current conditions, and future projections. It combines an interactive map, configurable liveability factors, ranked recommendations, and area comparison to make location trade-offs easier to understand.
 
-Academic project: Monash University FIT5120 — Industry Experience Studio Project
-Team: FIT5120 S2 Team TP36
-Status: Active development
+This repository is an academic project for Monash University FIT5120 — Industry Experience Studio Project, developed by FIT5120 S2 Team TP36.
 
-Table of Contents
+## Table of Contents
 
-Project Overview
+- [Project Overview](#project-overview)
+- [Iteration 3 Overview](#iteration-3-overview)
+- [Iteration 3 Factors](#iteration-3-factors)
+- [Personalisation Flow](#personalisation-flow)
+- [System Architecture](#system-architecture)
+- [Backend API](#backend-api)
+- [Positions API](#positions-api)
+- [Preference Configuration](#preference-configuration)
+- [Supported Years](#supported-years)
+- [Geography and Areas](#geography-and-areas)
+- [About and Map Guide APIs](#about-and-map-guide-apis)
+- [Technology Stack](#technology-stack)
+- [Getting Started](#getting-started)
+- [Environment Variables](#environment-variables)
+- [Testing and Code Quality](#testing-and-code-quality)
+- [Deployment](#deployment)
+- [Security and Configuration](#security-and-configuration)
 
-Target Users
+## Project Overview
 
-Current Implementation
+Melbourne 2050 supports people who want to:
 
-Product Direction
+- identify areas that fit their priorities;
+- understand present-day population, housing, environmental, service, and transport conditions;
+- explore how those conditions may change in supported projection years;
+- apply optional limits such as maximum rent or distance from services;
+- review a personalised Top 5; and
+- compare two areas using the same preferences and year.
 
-System Architecture
+The primary audience is young adults aged 18–30 considering future housing, study, work, and lifestyle options in Greater Melbourne. The application is a decision-support tool, not a claim that one area is universally best.
 
-Technology Stack
+## Iteration 3 Overview
 
-Repository Structure
+Iteration 3 changes the liveability contract from backend-returned factor scores to **neutral factor positions and real-world values**.
 
-Getting Started
+The Django backend provides:
 
-Environment Variables
+- neutral factor positions;
+- real-world measurements;
+- availability, quality, and extrapolation metadata;
+- preference and hard-filter configuration; and
+- GeoJSON area data.
 
-API Reference
+The frontend owns personalisation. It applies the user's factor preferences, importance weighting, and optional hard filters; calculates each personalised liveability result; ranks eligible areas; produces the Top 5 recommendations; and supports comparison between areas.
 
-Testing and Code Quality
+The backend does **not** calculate a universal personalised score or final ranking. A neutral position describes an area's location on a factor scale before the user's preferences are applied.
 
-Deployment
+## Iteration 3 Factors
 
-Current Iteration Notes
+The factor order is part of the API contract.
 
-Security and Configuration
+| Order | Key | Label | Real-world measure |
+| ---: | --- | --- | --- |
+| 1 | `population` | Population | Population density |
+| 2 | `housing` | Housing | Median weekly rent |
+| 3 | `environment` | Environment | Distance to the nearest beach |
+| 4 | `green_space` | Green Space | Green-space hectares per 1,000 residents |
+| 5 | `education` | Education | Schools per 10,000 residents |
+| 6 | `healthcare` | Healthcare | Distance to the nearest hospital |
+| 7 | `transport` | Transport | Weighted public-transport departures per square kilometre per week |
 
-Development Workflow
+## Personalisation Flow
 
-Project Documentation
+Iteration 3 keeps the final calculation in the frontend:
 
-Version History
+```text
+User preferences
+  → optional hard filters
+  → factor preference matching
+  → importance weighting
+  → personalised liveability result
+  → ranking
+  → Top 5
+  → compare areas
+```
 
-Project Overview
+Preference matching converts each neutral factor position into a user-specific match. Importance values control how strongly selected factors contribute. Hard filters can exclude areas before ranking; the v3 configuration currently defines maximum weekly rent, hospital distance, beach distance, and distance from the Melbourne CBD. Missing required data is not treated as zero.
 
-Melbourne 2050 is designed to help young adults understand how long-term urban change may affect where and how they live in Greater Melbourne. The platform aims to bring together reliable open data, present-day indicators and future projections in an accessible interface.
+## System Architecture
 
-The intended product will allow users to explore locations, compare liveability dimensions and consider the trade-offs between population growth, housing and climate-related conditions. It supports evidence-based decision-making by presenting complex information through an interactive and understandable experience.
-
-Target Users
-
-The primary target users are young adults aged 18–30 who are considering their future housing, lifestyle and location options in Greater Melbourne.
-
-The platform is intended to support users who want to:
-
-identify areas that match their priorities;
-
-understand current population, housing and environmental conditions;
-
-compare locations across Greater Melbourne; and
-
-explore how liveability conditions may change toward 2050.
-
-Current Implementation
-
-The current repository contains the initial full-stack foundation for the project.
-
-Frontend
-
-Responsive Vue 3 single-page application.
-
-Home page with project introduction, liveability dimensions and discovery cards.
-
-About page that loads active team-member information from the backend API.
-
-Vue Router navigation foundation.
-
-Reusable navigation, page-state, hero and discovery components.
-
-Loading, error and retry states for API-dependent pages.
-
-Centralised API request service.
-
-Development fallback content for the home page.
-
-Responsive layouts for desktop, tablet and mobile screens.
-
-Backend
-
-Django REST Framework API foundation.
-
-Health-check endpoint for service monitoring.
-
-Team-member endpoint backed by the Django ORM.
-
-TeamMember database model and initial migration.
-
-Django administration interface for managing team-member records.
-
-Custom API exception response handling.
-
-Request logging with rotating log files.
-
-CORS configuration for frontend access.
-
-WhiteNoise configuration for production static files.
-
-Product Direction
-
-The following capabilities represent the planned direction of Melbourne 2050. They are not all implemented in the current repository version.
-
-Interactive map of Greater Melbourne.
-
-Current-year and 2050 scenario views.
-
-Population and growth indicators.
-
-Housing-condition and affordability indicators.
-
-Climate and environmental indicators.
-
-User-controlled requirements and preferences.
-
-Area selection and comparison.
-
-Liveability guidance based on multiple dimensions.
-
-Integration of authoritative open datasets and future projections.
-
-System Architecture
-
+```mermaid
 flowchart LR
-    U[User] --> F[Vue 3 Frontend]
-    F --> A[Django REST API]
-    A --> D[(SQLite Database)]
-    F -. deployment .-> S[Azure Static Web Apps]
-    A -. deployment .-> W[Azure App Service]
+    U[User] --> F[Vue 3 frontend]
+    F -->|v3 JSON APIs| A[Django REST API]
+    A -->|SQL views| D[(AWS RDS MySQL)]
+    A -. deployed by GitHub Actions .-> E[AWS EC2]
+```
 
-The Vue frontend communicates with the Django backend through JSON API requests. The current backend uses SQLite for local and application data storage. GitHub Actions workflows are configured to deploy the frontend to Azure Static Web Apps and the backend to Azure App Service.
+The Vue frontend handles interaction, preference matching, filtering, personalised calculation, ranking, Top 5 recommendations, and comparison. Django REST Framework exposes configuration, geography, position data, and structured content. The backend reads Iteration 3 liveability and preference data from MySQL views in AWS RDS.
 
-Technology Stack
+The repository also contains an Azure Static Web Apps SPA fallback configuration for the frontend. The only checked-in deployment workflow currently deploys the Django backend to AWS EC2; no current frontend deployment workflow is present in this branch.
 
-Layer
+## Backend API
 
-Technology
+The local API base URL is `http://127.0.0.1:8000/api`.
 
-Purpose
+### Iteration 3 endpoints
 
-Frontend
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v3/liveability/config/` | Returns supported years, ordered factor definitions, preference controls, importance labels, hard filters, result bands, and recommendation rules. |
+| `GET` | `/api/v3/liveability/areas/` | Returns Greater Melbourne area boundaries and metadata as a GeoJSON `FeatureCollection`. |
+| `GET` | `/api/v3/liveability/positions/` | Returns neutral factor positions, real-world values, and data-quality metadata for every supported year and area. This replaces the old v3 score-style route. |
+| `GET` | `/api/v3/liveability/info/` | Returns structured Map Guide content used by the frontend. |
+| `GET` | `/api/v3/about/` | Returns structured About-page project content. |
 
-Vue 3.5
+`/api/v3/liveability/scores/` is **not** a registered Iteration 3 endpoint.
 
-Component-based user interface
+### Backward-compatible endpoints
 
-State management
+The existing Iteration 2 routes remain registered for clients that still use the earlier contract:
 
-Pinia 4
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v2/home/` | Iteration 2 home-page content. |
+| `GET` | `/api/v2/liveability/config/` | Iteration 2 factor and year configuration. |
+| `GET` | `/api/v2/liveability/areas/` | GeoJSON area data. |
+| `GET` | `/api/v2/liveability/scores/` | Iteration 2 backend factor-score payload. |
+| `GET` | `/api/v2/liveability/info/` | Iteration 2 Map Guide content. |
 
-Shared frontend state foundation
+The repository also retains v1 foundation routes. New Iteration 3 integrations should use the v3 endpoints above.
 
-Routing
+### Utility and content endpoints
 
-Vue Router 5
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health/` | Returns backend service health. |
+| `GET` | `/api/team/` | Returns active `TeamMember` records from the Django ORM. |
+| `GET` | `/api/v3/home/` | Returns the current v3 home route's structured content. |
 
-Client-side page navigation
+Successful application responses generally use a `success` and `data` envelope. Handled failures use a `success: false` response with an `error` object, and unexpected failures return a generic message without exposing internal exception details.
 
-Build tool
+## Positions API
 
-Vite 8
+The positions service reads from the AWS RDS database view `v_position_detail`. Results are grouped by supported year and area. Each factor result can contain:
 
-Development server and production build
+| Field | Meaning |
+| --- | --- |
+| `position` | Neutral factor position on a 0–100 scale. It is not a personalised score. |
+| `value` | Real-world measurement in the factor's configured unit. |
+| `availability` | Data availability status, such as `available` or `insufficient_data`. |
+| `quality_flag` | Quality metadata such as `estimated`, when supplied by the data view. |
+| `is_extrapolated` | Boolean indicating whether the value is extrapolated. |
 
-Frontend testing
+Important normalisation rules are enforced by the service:
 
-Vitest 4, Vue Test Utils, jsdom
+- if either `position` or `value` is missing, the API returns both as `null` and reports `insufficient_data` when no more specific unavailable status is supplied;
+- numeric zero is valid data and is preserved;
+- environment and healthcare distance `value` fields are returned as positive kilometres; and
+- converting a distance value to positive kilometres does not change its neutral `position`.
 
-Component and unit testing
+Each area result also includes `factors_available`, `any_estimated`, and `any_extrapolated` summary metadata. Unsupported intermediate database years are filtered out of the API response.
 
-Frontend quality
+## Preference Configuration
 
-ESLint, Oxlint, Prettier
+Iteration 3 preference options are loaded from the RDS view `v_preference_config`. Database-backed options include:
 
-Linting and formatting
+- an option key and display label;
+- display ordering; and
+- a target neutral position where applicable.
 
-Backend
+The config service merges those options into the fixed seven-factor contract without changing factor order. Population uses configured low, medium, and high targets, while Housing accepts a preferred maximum weekly-rent value. Environment, Green Space, Education, Healthcare, and Transport receive their ordered options from `v_preference_config`.
 
-Django 6.1
+## Supported Years
 
-Server-side application framework
+The API supports exactly these years:
 
-API
+| Year | Data type |
+| ---: | --- |
+| 2026 | Current |
+| 2027 | Projection |
+| 2032 | Projection |
+| 2037 | Projection |
+| 2042 | Projection |
+| 2047 | Projection |
+| 2052 | Projection |
 
-Django REST Framework 3.18
+Intermediate years that may exist in RDS are not exposed as API-supported years.
 
-JSON API development
+## Geography and Areas
 
-Database
+`GET /api/v3/liveability/areas/` returns a GeoJSON `FeatureCollection` built from the repository's area dataset. Each feature includes Polygon or MultiPolygon geometry plus metadata such as the area name, region, centroid, area, and distance from the Melbourne CBD.
 
-SQLite
+`sa2_code` is the canonical join key between GeoJSON geography and liveability position data. The legacy `asgs_code` property is retained as an alias. The `km_from_cbd` property is area metadata used by frontend filtering and as the configured tie-breaker when personalised results are equal.
 
-Current application database
+## About and Map Guide APIs
 
-Cross-origin access
+### About API
 
-django-cors-headers
+`GET /api/v3/about/` provides structured project content, including:
 
-Frontend-to-backend access control
+- project purpose and intended audience;
+- team information;
+- data sources and limitations;
+- methodology notes and processing stages;
+- explanations of personalised results;
+- the project's Sustainable Development Goal context; and
+- a disclaimer.
 
-Production server
+### Map Guide / Info API
 
-Gunicorn
+`GET /api/v3/liveability/info/` provides the frontend Map Guide content, including:
 
-Django WSGI application server
+- getting-started steps;
+- guidance for reading the map;
+- an explanation of personalised matching;
+- a future-projection explanation; and
+- descriptions of all seven factors.
 
-Static files
+## Technology Stack
 
-WhiteNoise
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| Frontend | Vue 3, Vue Router, Pinia | Single-page interface and client-side state |
+| Mapping | Mapbox GL JS | Interactive Greater Melbourne map |
+| Frontend build and tests | Vite, Vitest, Vue Test Utils | Development, production builds, and unit tests |
+| Backend | Django, Django REST Framework | JSON API and structured content |
+| Database | AWS RDS MySQL | Liveability positions, preference configuration, and application data |
+| Backend server | Gunicorn, WhiteNoise | WSGI serving and static-file support |
+| Backend deployment | GitHub Actions, AWS EC2 | Automated backend copy, validation, migration, and service restart |
 
-Backend static-file serving
+## Repository Structure
 
-Deployment
-
-Azure Static Web Apps, Azure App Service
-
-Frontend and backend hosting
-
-Automation
-
-GitHub Actions
-
-Build, validation and deployment workflows
-
-Repository Structure
-
+```text
 melbourne-2050/
-├── .github/
-│   └── workflows/
-│       ├── azure-static-web-apps-calm-water-0d39f2800.yml
-│       └── project-setup_melbourne2050-api.yml
+├── .github/workflows/
+│   └── deploy-backend-ec2.yml
 ├── backend/
 │   ├── config/
-│   │   ├── settings.py
-│   │   ├── urls.py
-│   │   ├── asgi.py
-│   │   └── wsgi.py
 │   ├── core/
+│   │   ├── data/
 │   │   ├── migrations/
-│   │   ├── admin.py
-│   │   ├── exceptions.py
-│   │   ├── middleware.py
-│   │   ├── models.py
-│   │   ├── serializers.py
+│   │   ├── about_v3_content.py
+│   │   ├── liveability_v3_content.py
+│   │   ├── liveability_v3_service.py
 │   │   ├── tests.py
 │   │   ├── urls.py
 │   │   └── views.py
 │   ├── .env.example
 │   ├── manage.py
 │   └── requirements.txt
-├── docs/
 ├── frontend/
 │   ├── public/
-│   │   └── staticwebapp.config.json
 │   ├── src/
-│   │   ├── __tests__/
 │   │   ├── components/
-│   │   ├── router/
 │   │   ├── services/
-│   │   ├── stores/
-│   │   ├── styles/
-│   │   ├── views/
-│   │   ├── App.vue
-│   │   └── main.js
+│   │   ├── utils/
+│   │   └── views/
 │   ├── .env.example
-│   ├── package.json
-│   ├── vite.config.js
-│   └── vitest.config.js
-├── .gitignore
+│   └── package.json
 └── README.md
+```
 
-Getting Started
+## Getting Started
 
-Prerequisites
+### Prerequisites
 
-Install the following software before running the project:
+- Git
+- Python 3.12
+- Node.js `^22.18.0` or `>=24.12.0`
+- npm
+- access to a compatible MySQL database containing the required tables and Iteration 3 views
+- a Mapbox public access token for the interactive map
 
-Git
+### 1. Clone the repository
 
-Python 3.12
-
-Node.js 22.18 or later
-
-npm, included with Node.js
-
-The frontend package configuration accepts Node.js ^22.18.0 or >=24.12.0. Python 3.12 is used by the backend deployment workflow.
-
-1. Clone the Repository
-
+```bash
 git clone https://github.com/FIT5120-S2-TP36/melbourne-2050.git
 cd melbourne-2050
+```
 
-Because the repository is private, the GitHub account performing the clone must have repository access.
+The GitHub account performing the clone must have access if the repository is private.
 
-2. Set Up the Backend
+### 2. Set up the backend
 
-Open a terminal in the repository root and run:
-
+```bash
 cd backend
 python -m venv .venv
+```
 
 Activate the virtual environment.
 
 macOS or Linux:
 
+```bash
 source .venv/bin/activate
+```
 
 Windows PowerShell:
 
+```powershell
 .venv\Scripts\Activate.ps1
+```
 
-Install the backend dependencies:
+Install dependencies and create the local environment file:
 
+```bash
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-
-Create the local environment file:
-
-macOS or Linux:
-
 cp .env.example .env
+```
 
-Windows PowerShell:
+On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp`. Fill in the required Django and database settings in `backend/.env`; never commit real values.
 
-Copy-Item .env.example .env
+Then run:
 
-Open backend/.env and provide a development secret key:
-
-DJANGO_SECRET_KEY=replace-with-a-long-random-development-secret
-DJANGO_DEBUG=True
-DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost
-CORS_ALLOWED_ORIGINS=http://localhost:5173
-DJANGO_LOG_LEVEL=INFO
-
-Apply the database migrations and start the backend:
-
+```bash
 python manage.py migrate
 python manage.py runserver
+```
 
-The backend will be available at:
+The backend is normally available at `http://127.0.0.1:8000/`.
 
-http://127.0.0.1:8000/
+### 3. Set up the frontend
 
-3. Optional: Create an Administrator
+In a second terminal:
 
-Create a Django administrator account:
-
-python manage.py createsuperuser
-
-Start the server and open:
-
-http://127.0.0.1:8000/admin/
-
-The administration interface can be used to create, order, activate and deactivate TeamMember records displayed by the About page.
-
-4. Set Up the Frontend
-
-Open a second terminal from the repository root:
-
+```bash
 cd frontend
 npm ci
-
-Create the local frontend environment file:
-
-macOS or Linux:
-
 cp .env.example .env
-
-Windows PowerShell:
-
-Copy-Item .env.example .env
-
-Confirm that frontend/.env contains:
-
-VITE_API_BASE_URL=http://127.0.0.1:8000/api
-
-Start the development server:
-
 npm run dev
+```
 
-Open the URL displayed by Vite, normally:
+On Windows PowerShell, use `Copy-Item .env.example .env`. For Iteration 3, configure the API base URL, set `VITE_API_VERSION` to `v3`, and provide a Mapbox public access token. The frontend and backend run in separate terminals during local full-stack development.
 
-http://localhost:5173/
+## Environment Variables
 
-The backend and frontend must run in separate terminals during local full-stack development.
+Only variable names and purposes are documented here. Do not place real credentials or secrets in this README.
 
-Environment Variables
+### Frontend
 
-Frontend
+| Variable | Purpose |
+| --- | --- |
+| `VITE_API_BASE_URL` | Base URL for the Django API, excluding the version segment |
+| `VITE_API_VERSION` | API version segment; use `v3` for the Iteration 3 contract |
+| `VITE_MAPBOX_TOKEN` | Mapbox public access token used by the map |
 
-Variable
+### Backend
 
-Required
+| Variable | Purpose |
+| --- | --- |
+| `DJANGO_SECRET_KEY` | Django cryptographic secret |
+| `DJANGO_DEBUG` | Enables or disables debug mode |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated permitted hostnames |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated permitted frontend origins |
+| `DJANGO_LOG_LEVEL` | Application logging level |
+| `DB_NAME` | MySQL database name |
+| `DB_USER` | MySQL database user |
+| `DB_PASSWORD` | MySQL database password |
+| `DB_HOST` | MySQL database host |
+| `DB_PORT` | MySQL database port |
 
-Local value
+## Testing and Code Quality
 
-Description
+### Backend
 
-VITE_API_BASE_URL
+The current `backend/core/tests.py` suite contains **121 tests**. A passing full run reports all 121 tests successful. The suite covers:
 
-Yes
+- API contracts and allowed methods;
+- database adapters and parameterised view queries;
+- exact supported years and factor ordering;
+- missing factor and area-year data;
+- preservation of valid numeric zero;
+- positive distance normalisation without changing position;
+- quality and extrapolation metadata;
+- duplicate-row and data-source handling; and
+- standard API error handling.
 
-http://127.0.0.1:8000/api
+Run backend checks from `backend/` with the virtual environment active and a safe test database configuration:
 
-Base URL used by the frontend API service
-
-Backend
-
-Variable
-
-Required
-
-Default/example
-
-Description
-
-DJANGO_SECRET_KEY
-
-Yes
-
-No default
-
-Django cryptographic secret; never commit the real value
-
-DJANGO_DEBUG
-
-No
-
-False
-
-Enables Django debug mode when set to True
-
-DJANGO_ALLOWED_HOSTS
-
-No
-
-127.0.0.1,localhost
-
-Comma-separated permitted hostnames
-
-CORS_ALLOWED_ORIGINS
-
-No
-
-http://localhost:5173
-
-Comma-separated permitted frontend origins
-
-DJANGO_LOG_LEVEL
-
-No
-
-INFO
-
-Root application logging level
-
-The backend environment template also contains DB_NAME, DB_USER, DB_PASSWORD, DB_HOST and DB_PORT. These values are reserved for future external database configuration; the current settings.py uses SQLite.
-
-API Reference
-
-Local API base URL:
-
-http://127.0.0.1:8000/api
-
-Health Check
-
-GET /api/health/
-
-Example response:
-
-{
-  "status": "ok",
-  "service": "melbourne-2050-backend"
-}
-
-Active Team Members
-
-GET /api/team/
-
-Example response:
-
-{
-  "success": true,
-  "data": [
-    {
-      "id": 1,
-      "name": "Example Member",
-      "role": "Example Role",
-      "bio": "Example biography.",
-      "image_url": "https://example.com/profile.jpg",
-      "display_order": 1
-    }
-  ]
-}
-
-Only TeamMember records with is_active=True are returned. Results are ordered by display_order and then by name.
-
-Error Response Format
-
-Handled API errors use the following structure:
-
-{
-  "success": false,
-  "error": {
-    "status": 400,
-    "details": {}
-  }
-}
-
-Unexpected server errors return a generic message without exposing internal exception details.
-
-Testing and Code Quality
-
-Frontend Commands
-
-Run these commands from frontend/:
-
-Command
-
-Purpose
-
-npm run dev
-
-Start the Vite development server
-
-npm run build
-
-Create the production build in frontend/dist/
-
-npm run preview
-
-Preview the production build locally
-
-npm run test:unit
-
-Run Vitest in watch mode
-
-npm run test:unit -- --run
-
-Run the frontend test suite once
-
-npm run lint
-
-Run Oxlint and ESLint with automatic fixes
-
-npm run format
-
-Format frontend source files with Prettier
-
-Backend Commands
-
-Run these commands from backend/ with the virtual environment activated:
-
-Command
-
-Purpose
-
-python manage.py check
-
-Run Django system checks
-
-python manage.py test
-
-Run the Django test suite
-
-python manage.py makemigrations
-
-Create migrations after model changes
-
-python manage.py migrate
-
-Apply database migrations
-
-python manage.py collectstatic --noinput
-
-Collect production static files
-
-Before submitting a pull request, contributors should run at least:
-
-# Frontend
-cd frontend
-npm run lint
-npm run test:unit -- --run
-npm run build
-
-# Backend
-cd ../backend
+```bash
 python manage.py check
 python manage.py test
+```
 
-Deployment
+### Frontend
 
-Frontend
+Run frontend commands from `frontend/`:
 
-The frontend is configured for Azure Static Web Apps and is deployed automatically when changes are pushed to main. Pull requests targeting main also receive temporary preview deployments.
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the Vite development server |
+| `npm run build` | Create the production build |
+| `npm run preview` | Preview the production build locally |
+| `npm run test:unit -- --run` | Run the Vitest suite once |
+| `npm run lint` | Run Oxlint and ESLint with automatic fixes |
+| `npm run format` | Format frontend source files with Prettier |
 
-Current frontend deployment:
+## Deployment
 
-https://calm-water-0d39f2800.7.azurestaticapps.net
+The checked-in GitHub Actions workflow deploys backend changes from configured branches to AWS EC2. It copies `backend/`, creates or reuses a virtual environment, installs dependencies, runs Django system checks and migrations, restarts the `melbourne2050` systemd service, and verifies that the service is active.
 
-The deployment workflow:
+Live application data is read from AWS RDS MySQL. EC2 host details, SSH keys, database credentials, and other deployment secrets are supplied outside the repository through protected configuration.
 
-uses frontend/ as the application directory;
+The frontend contains `staticwebapp.config.json` for SPA navigation on Azure Static Web Apps, but this branch does not contain a frontend deployment workflow. Do not infer a current public deployment URL from that configuration alone.
 
-creates the production build in frontend/dist/;
+## Security and Configuration
 
-supplies the production API base URL during the build; and
+- Never commit `.env` files, database passwords, API secrets, private keys, access tokens, or cloud credentials.
+- Use a distinct `DJANGO_SECRET_KEY` in each environment.
+- Set `DJANGO_DEBUG=False` in production.
+- Restrict `DJANGO_ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS` to approved domains.
+- Keep AWS, database, Mapbox, and deployment credentials in the appropriate secret store.
+- Review logs before sharing them because request paths and operational information may be recorded.
+- Apply database migrations and dependency updates through reviewed changes.
 
-applies the SPA navigation fallback from staticwebapp.config.json.
+## Version History
 
-Backend
-
-The backend workflow is configured to:
-
-use Python 3.12;
-
-install backend/requirements.txt;
-
-run python manage.py check;
-
-upload the backend as a workflow artifact; and
-
-deploy the artifact to the melbourne2050-api Azure App Service.
-
-Configured production API base URL:
-
-https://melbourne2050-api-faevc8csd5d2ccgp.australiaeast-01.azurewebsites.net/api
-
-Deployment credentials are stored as GitHub Actions secrets and must never be committed to the repository.
-
-Current Iteration Notes
-
-The following items are visible in the current main branch and should be addressed as the build develops:
-
-The Home page requests GET /api/home/, but the current backend only registers /api/health/ and /api/team/. Development mode uses local fallback content; production requires a matching Home API endpoint or a frontend content change.
-
-The navigation and start button link to /today and /2050, but these routes are not yet registered in frontend/src/router/index.js.
-
-The existing frontend unit test still expects the original Vue template text (You did it!) and should be replaced with tests for the current application.
-
-backend/core/tests.py currently contains no substantive backend test cases.
-
-The backend environment template lists external database variables, while the current Django settings use SQLite.
-
-The latest inspected backend workflow completed installation and Django system checks successfully, but the Azure deployment job stopped at the Azure login step. The deployment credentials or federated identity configuration should be checked before relying on automatic backend deployment.
-
-Open-data ingestion, map views, projections and location comparison are planned capabilities and are not yet present in the current codebase.
-
-Recording these items openly distinguishes implemented functionality from the product roadmap and provides a clear basis for Iteration planning, LeanKit cards and future testing.
-
-Security and Configuration
-
-Never commit .env files, API keys, passwords, access tokens or Azure credentials.
-
-Keep DJANGO_SECRET_KEY secret and use a different value in each environment.
-
-Set DJANGO_DEBUG=False in production.
-
-Restrict DJANGO_ALLOWED_HOSTS and CORS_ALLOWED_ORIGINS to approved production domains.
-
-Keep deployment credentials in GitHub Actions secrets or the Azure configuration.
-
-Review logs before sharing them because request paths and operational information may be recorded.
-
-Apply Django migrations and dependency updates through reviewed changes.
-
-Do not store real test-user credentials in this README. Provide required mentor credentials separately through the Project Governance Portfolio.
-
-Development Workflow
-
-Update the local main branch:
-
-git switch main
-git pull origin main
-
-Create a short-lived feature branch:
-
-git switch -c feature/short-description
-
-Make and test the changes.
-
-Commit with a clear message:
-
-git add .
-git commit -m "Add concise description of change"
-
-Push the branch:
-
-git push -u origin feature/short-description
-
-Open a pull request to main, describe the change and testing evidence, and request review before merging.
-
-Do not commit directly to main unless the team has explicitly agreed to that workflow.
-
-Project Documentation
-
-Supporting governance and delivery evidence should be maintained in the Project Governance Portfolio, including:
-
-team and platform information;
-
-planning, weekly and mentor meeting records;
-
-product-discovery and design artefacts;
-
-usability-testing videos and findings;
-
-Iteration Build reports;
-
-functional test plans, cases and results;
-
-system architecture documentation;
-
-project risks and mitigations;
-
-Iteration retrospectives;
-
-Data Management Plans;
-
-Security Plans; and
-
-product, support and maintenance handover documents.
-
-This README provides the repository-level technical entry point. It does not replace the more detailed governance, data, security, testing or handover documentation.
-
-Version History
-
-Version
-
-Date
-
-Summary
-
-0.1
-
-August 2026
-
-Initial Vue and Django project foundation
-
-0.2
-
-August 2026
-
-Home and About interfaces, TeamMember API, Azure workflows and deployment configuration
-
-Update this table at the end of each Iteration so the README continues to reflect the implemented product.
+| Version | Summary |
+| --- | --- |
+| Iteration 1 | Initial Vue and Django project foundation |
+| Iteration 2 | Map exploration, factor-score APIs, frontend weighting, ranking, Top 5, and comparison foundation |
+| Iteration 3 | Neutral position and real-world value APIs, database-backed preference configuration, seven-factor contract, metadata-rich missing-data handling, structured About content, and updated Map Guide content |
 
 Melbourne 2050 is developed by FIT5120 S2 Team TP36 as a Monash University Industry Experience Studio Project.

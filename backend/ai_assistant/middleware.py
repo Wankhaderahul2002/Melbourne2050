@@ -13,10 +13,12 @@ class ChatSessionMiddleware(SessionMiddleware):
         try:
             return super().process_response(request, response)
         except (DatabaseError, SessionInterrupted):
-            if request.path != "/api/ai/chat/":
+            if request.path not in ("/api/ai/chat/", "/api/v3/ai/chat/"):
                 raise
             return JsonResponse(
-                {"message": "Conversation storage is temporarily unavailable.",
-                 "actions": [], "data": None, "error": {"code": "session_unavailable"}},
+                {"error": {
+                    "code": "AI_UNAVAILABLE",
+                    "message": "Conversation storage is temporarily unavailable.",
+                }},
                 status=503, headers={"Cache-Control": "no-store"},
             )

@@ -1,15 +1,25 @@
 """Run manually: python backend/ai_assistant/test_function_calling.py."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import sys
 from unittest.mock import patch
 
-from google import genai
+try:
+    from google import genai
+    # In google-genai 2.28.0, Interactions uses this separate SDK error hierarchy.
+    from google.genai._gaos.lib.compat_errors import APIConnectionError, APIError
+except ImportError:
+    genai = None
 
-# In google-genai 2.28.0, Interactions uses this separate SDK error hierarchy.
-from google.genai._gaos.lib.compat_errors import APIConnectionError, APIError
+    class APIConnectionError(Exception):
+        pass
+
+    class APIError(Exception):
+        pass
 
 if __package__:
     from .dispatcher import FUNCTION_HANDLERS, execute_function
@@ -120,6 +130,9 @@ def main() -> int:
         help="Temporarily replace get_area_scores with a test-only fixture for this run.",
     )
     args = parser.parse_args()
+    if genai is None:
+        print("ERROR: google-genai is not installed in this environment.", file=sys.stderr)
+        return 1
     try:
         print("1. Starting test...")
 

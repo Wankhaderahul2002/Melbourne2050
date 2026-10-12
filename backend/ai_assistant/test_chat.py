@@ -27,7 +27,7 @@ if not settings.configured:
 
 from django.core.cache import cache
 from django.test import Client, SimpleTestCase, override_settings
-from django.urls import include, path
+from django.urls import include, path, resolve
 
 if __package__:
     from . import service, repository, views
@@ -42,7 +42,10 @@ else:
     from ai_assistant.context import get_ui_state, use_context
     _url_module = "ai_assistant.urls"
 
-urlpatterns = [path("api/ai/", include(_url_module))]
+urlpatterns = [
+    path("api/ai/", include(_url_module)),
+    path("api/v3/ai/", include(_url_module)),
+]
 
 
 def call(name: str, arguments: object, call_id: str = "call-1") -> NS:
@@ -51,6 +54,18 @@ def call(name: str, arguments: object, call_id: str = "call-1") -> NS:
 
 def reply(*calls, text: str = "", interaction_id: str = "interaction-1") -> NS:
     return NS(id=interaction_id, steps=list(calls), output_text=text)
+
+
+class ConfigRoutingTests(SimpleTestCase):
+    @unittest.skipUnless(
+        "django.contrib.admin" in settings.INSTALLED_APPS,
+        "Project URL routing requires the full Django app registry.",
+    )
+    @override_settings(ROOT_URLCONF="config.urls")
+    def test_canonical_and_legacy_paths_resolve_to_chat_view(self):
+        for route in ("/api/v3/ai/chat/", "/api/ai/chat/"):
+            with self.subTest(route=route):
+                self.assertIs(resolve(route).func.view_class, views.ChatView)
 
 
 class ChatServiceTests(unittest.TestCase):
@@ -70,7 +85,7 @@ class ChatServiceTests(unittest.TestCase):
         sent = client.interactions.create.call_args.kwargs
         self.assertEqual(sent["tools"], [])
         self.assertIn("Do not infer causality", sent["system_instruction"])
-        self.assertIn("methodology_unavailable", sent["system_instruction"])
+        self.assertIn("No personalised scoring or recommendation tool", sent["system_instruction"])
         self.assertIn("never zero", sent["system_instruction"])
 
     def test_flash_lite_default_and_environment_override_preserve_interactions(self):
@@ -85,7 +100,8 @@ class ChatServiceTests(unittest.TestCase):
             for request in client.interactions.create.call_args_list:
                 self.assertEqual(request.kwargs["model"], expected)
                 self.assertEqual([tool["name"] for tool in request.kwargs["tools"]], ["get_ui_state"])
-                self.assertEqual(request.kwargs["system_instruction"], service.SYSTEM_PROMPT)
+                self.assertEqual(request.kwargs["system_instruction"], service.build_system_instruction())
+                self.assertIn('"result_bands"', request.kwargs["system_instruction"])
                 self.assertTrue(request.kwargs["store"])
                 # Flash-Lite's documented default is minimal; no model-specific
                 # thinking options leak into an environment override or fallback.
@@ -169,7 +185,7 @@ class ChatServiceTests(unittest.TestCase):
         sent = client.interactions.create.call_args.kwargs["input"]
         self.assertTrue(all(item["is_error"] for item in sent))
         codes = [item["result"]["error"]["code"] for item in result["data"]]
-        self.assertEqual(codes, ["unknown_tool", "invalid_arguments", "data_unavailable"])
+        self.assertEqual(codes, ["tool_not_available", "tool_not_available", "data_unavailable"])
         self.assertEqual([item["call_id"] for item in sent], ["unknown", "missing", "db"])
 
     def test_data_evidence_is_separate_and_internal_negative_value_removed(self) -> None:
@@ -300,8 +316,8 @@ class ChatHTTPTests(SimpleTestCase):
         self.client = Client()
         self.enterContext(patch("ai_assistant.functions.validate_supported_year"))
 
-    def post(self, payload):
-        return self.client.post("/api/ai/chat/", data=json.dumps(payload), content_type="application/json")
+    def post(self, payload, path="/api/ai/chat/"):
+        return self.client.post(path, data=json.dumps(payload), content_type="application/json")
 
     def test_request_and_response_contract(self) -> None:
         upstream = Mock()
@@ -311,6 +327,16 @@ class ChatHTTPTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"message": "Hello", "actions": [], "data": None})
         self.assertIn("sessionid", response.cookies)
+
+    def test_canonical_and_legacy_routes_share_the_same_view(self) -> None:
+        with patch.object(views, "chat", return_value=(
+            {"message": "ok", "actions": [], "data": None}, {},
+        )) as run:
+            canonical = self.post({"message": "Hello"}, "/api/v3/ai/chat/")
+            legacy = self.post({"message": "Hello"}, "/api/ai/chat/")
+        self.assertEqual(canonical.status_code, 200)
+        self.assertEqual(legacy.status_code, 200)
+        self.assertEqual(run.call_count, 2)
 
     def test_bad_requests_fail_before_gemini(self) -> None:
         cases = [[], "hello", None, {}, {"message": ""}, {"message": " "}, {"message": None},
@@ -325,11 +351,110 @@ class ChatHTTPTests(SimpleTestCase):
                     self.assertEqual(self.post(payload).status_code, 400)
             run.assert_not_called()
 
+    def test_optional_personalised_context_and_canonical_factor_validation(self) -> None:
+        accepted = [
+            {"message": "What does Top 5 mean?"},
+            {"message": "Hello", "context": None},
+            {"message": "Explain this", "context": {}},
+            {"message": "Explain this", "context": {"year": 2026}},
+            {"message": "Explain this", "context": {"year": None}},
+            {"message": "Explain this", "context": {"selected_area": None}},
+            {"message": "Explain this", "context": {
+                "selected_factors": ["housing"],
+                "preferences": {"housing": 600},
+                "importance": {"housing": 5},
+                "results": {"areas": [{"area_name": "Box Hill"}]},
+            }},
+        ]
+        with patch.object(views, "chat", return_value=(
+            {"message": "ok", "actions": [], "data": None}, {},
+        )) as run:
+            for payload in accepted:
+                with self.subTest(payload=payload):
+                    self.assertEqual(self.post(payload).status_code, 200)
+        self.assertEqual(run.call_count, len(accepted))
+
+        invalid_contexts = [
+            {"year": True},
+            {"selected_area": {}},
+            {"selected_area": "Box Hill"},
+            {"selected_factors": ["climate"]},
+            {"importance": {"schools": 3}},
+            {"preferences": {"walkability": "high"}},
+            {"results": {"areas": [{
+                "area_name": "Box Hill", "factor_matches": {"safety": 80},
+            }]}},
+        ]
+        with patch.object(views, "chat") as run:
+            for context in invalid_contexts:
+                response = self.post({"message": "Explain this", "context": context})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"]["code"], "INVALID_REQUEST")
+            run.assert_not_called()
+
+    def test_supplied_results_are_authoritative_and_recommendation_tool_is_not_used(self) -> None:
+        context = {
+            "year": 2026,
+            "selected_area": {"code": "SA2_CODE", "name": "Box Hill"},
+            "selected_factors": ["housing", "transport", "green_space"],
+            "results": {"areas": [{
+                "area_code": "SA2_CODE", "area_name": "Box Hill",
+                "liveability_score": 74, "rank": 8, "is_top_5": False,
+                "outside_preferred_range": True,
+                "factor_matches": {"housing": 42, "transport": 91, "green_space": 78},
+                "no_data_factors": ["education"],
+            }]},
+        }
+        upstream = Mock()
+        upstream.interactions.create.return_value = reply(
+            text="The supplied score is 74; education is unavailable and the area is excluded."
+        )
+        with patch.object(service, "get_client", return_value=upstream), patch(
+            "ai_assistant.functions.recommend_areas"
+        ) as recommend, patch("ai_assistant.functions.get_area_scores") as factual:
+            response = self.post({
+                "message": "Why is Box Hill a good match for me?", "context": context,
+            }, "/api/v3/ai/chat/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.json()), {"message", "actions", "data"})
+        recommend.assert_not_called()
+        factual.assert_not_called()
+        request = upstream.interactions.create.call_args.kwargs
+        self.assertEqual(request["tools"], [])
+        supplied = request["input"]
+        for fragment in ('"liveability_score":74', '"rank":8',
+                         '"outside_preferred_range":true', '"education"'):
+            self.assertIn(fragment, supplied)
+        instruction = request["system_instruction"]
+        self.assertIn("never calculate, regenerate, reorder", instruction)
+        self.assertIn("Never describe them as", instruction)
+        self.assertIn('"label":"Outside preferred range"', instruction)
+
+    def test_neutral_positions_cannot_overwrite_supplied_score_or_rank(self) -> None:
+        upstream = Mock()
+        upstream.interactions.create.return_value = reply(text="Supplied score 88, rank 2.")
+        context = {"results": {"areas": [{
+            "area_name": "Box Hill", "liveability_score": 88, "rank": 2,
+            "factor_matches": {"housing": 10},
+        }]}}
+        with patch.object(service, "get_client", return_value=upstream), patch.object(
+            service, "execute_function"
+        ) as execute:
+            response = self.post({
+                "message": "Explain my personalised liveability score and rank",
+                "context": context,
+            })
+        self.assertEqual(response.status_code, 200)
+        execute.assert_not_called()
+        self.assertIn('"liveability_score":88', upstream.interactions.create.call_args.kwargs["input"])
+        self.assertIn('"rank":2', upstream.interactions.create.call_args.kwargs["input"])
+
     def test_malformed_json_has_safe_envelope(self) -> None:
         response = self.client.post("/api/ai/chat/", data='{"message":', content_type="application/json")
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["actions"], [])
-        self.assertIsNone(response.json()["data"])
+        self.assertEqual(response.json(), {"error": {
+            "code": "INVALID_REQUEST", "message": "Please provide a valid chat request.",
+        }})
 
     def test_clarification_and_followup_through_real_service_and_session(self) -> None:
         ambiguity = ChatServiceTests().ambiguity()
@@ -382,8 +507,8 @@ class ChatHTTPTests(SimpleTestCase):
         ):
             with self.subTest(result=result), patch.object(views, "chat", return_value=(result, {"previous_interaction_id": "bad"})):
                 response = self.post({"message": "Hello"})
-            self.assertEqual(response.status_code, 502)
-            self.assertEqual(response.json()["error"]["code"], "invalid_model_response")
+            self.assertEqual(response.status_code, 500)
+            self.assertEqual(response.json()["error"]["code"], "INTERNAL_ERROR")
             self.assertNotIn("sessionid", response.cookies)
 
     def test_session_save_failure_has_safe_json(self) -> None:
@@ -393,7 +518,7 @@ class ChatHTTPTests(SimpleTestCase):
         ):
             response = self.post({"message": "Hello"})
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["error"]["code"], "session_unavailable")
+        self.assertEqual(response.json()["error"]["code"], "AI_UNAVAILABLE")
         self.assertNotIn("SECRET", response.content.decode())
 
     @override_settings(
@@ -430,6 +555,22 @@ class ChatHTTPTests(SimpleTestCase):
             self.post({"message": "Start again", "reset_context": True})
             self.assertEqual(run.call_args.args[1], {})
 
+    def test_personalised_context_persists_for_followup_and_reset_clears_it(self) -> None:
+        def respond(message, state):
+            return {"message": "ok", "actions": [], "data": None}, {
+                **state, "previous_interaction_id": "next",
+            }
+
+        context = {"results": {"areas": [{
+            "area_name": "Box Hill", "liveability_score": 74,
+        }]}}
+        with patch.object(views, "chat", side_effect=respond) as run:
+            self.post({"message": "Explain this", "context": context})
+            self.post({"message": "What about its rank?"})
+            self.assertEqual(run.call_args.args[1]["frontend_context"], context)
+            self.post({"message": "Start over", "reset_context": True})
+            self.assertNotIn("frontend_context", run.call_args.args[1])
+
     def test_frontend_snapshot_supersedes_requested_state(self):
         def respond(message, state):
             updated = {**state, "requested_ui_state": {"year": 2042}, "pending_actions": [{"action": "set_year"}]}
@@ -444,24 +585,60 @@ class ChatHTTPTests(SimpleTestCase):
 
     def test_api_and_unexpected_errors_do_not_expose_secrets(self) -> None:
         from django.db import OperationalError
-        for error, status in [(service.ChatError("Unavailable", "gemini_unavailable"), 502),
-                              (service.ChatError("Not configured", "assistant_unavailable", 503), 503),
-                              (service.ChatError("Unavailable", "gemini_unavailable", 503), 503),
-                              (service.ChatError("Invalid response", "invalid_model_response"), 502),
-                              (OperationalError("SECRET password SQL"), 503),
-                              (RuntimeError("SECRET"), 500)]:
-            with patch.object(views, "chat", side_effect=error):
+        cases = [
+            (service.ChatError("Unavailable", "gemini_unavailable"), 500, "INTERNAL_ERROR"),
+            (service.ChatError("Not configured", "assistant_unavailable", 503), 503, "AI_UNAVAILABLE"),
+            (service.ChatError("Unavailable", "gemini_unavailable", 503), 503, "AI_UNAVAILABLE"),
+            (service.ChatError("Invalid response", "invalid_model_response"), 500, "INTERNAL_ERROR"),
+            (OperationalError("SECRET password SQL"), 503, "AI_UNAVAILABLE"),
+            (RuntimeError("SECRET"), 500, "INTERNAL_ERROR"),
+        ]
+        for error, status, code in cases:
+            with self.subTest(error=type(error).__name__, status=status), patch.object(
+                views, "chat", side_effect=error,
+            ):
                 response = self.post({"message": "Hello"})
             self.assertEqual(response.status_code, status)
             self.assertNotIn("SECRET", response.content.decode())
-            self.assertEqual(response.json()["actions"], [])
+            self.assertEqual(response.json()["error"]["code"], code)
+
+    def test_provider_rate_limit_has_safe_public_contract(self) -> None:
+        upstream = Mock()
+        error = RuntimeError("SECRET provider quota details")
+        error.status_code = 429
+        upstream.interactions.create.side_effect = error
+        with patch.object(service, "get_client", return_value=upstream), patch.object(
+            service.time, "sleep",
+        ):
+            response = self.post({"message": "Hello"})
+        self.assertEqual(upstream.interactions.create.call_count, 3)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["error"]["code"], "RATE_LIMITED")
+        self.assertNotIn("SECRET", response.content.decode())
+
+    def test_exhausted_provider_unavailability_has_safe_public_contract(self) -> None:
+        upstream = Mock()
+        error = RuntimeError("SECRET provider outage details")
+        error.status_code = 503
+        upstream.interactions.create.side_effect = error
+        with patch.object(service, "get_client", return_value=upstream), patch.object(
+            service.time, "sleep",
+        ), patch.dict(service.os.environ, {"GEMINI_FALLBACK_MODEL": ""}):
+            response = self.post({"message": "Hello"})
+        self.assertEqual(upstream.interactions.create.call_count, 3)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error"]["code"], "AI_UNAVAILABLE")
+        self.assertNotIn("SECRET", response.content.decode())
 
     def test_method_media_type_and_throttle(self) -> None:
         self.assertEqual(self.client.get("/api/ai/chat/").status_code, 405)
-        self.assertEqual(self.client.post("/api/ai/chat/", data={"message": "hi"}).status_code, 415)
+        unsupported = self.client.post("/api/ai/chat/", data={"message": "hi"})
+        self.assertEqual(unsupported.status_code, 400)
+        self.assertEqual(unsupported.json()["error"]["code"], "INVALID_REQUEST")
         with patch.object(views, "chat", return_value=({"message": "ok", "actions": [], "data": None}, {})):
             responses = [self.post({"message": "hi"}) for _ in range(21)]
         self.assertEqual(responses[-1].status_code, 429)
+        self.assertEqual(responses[-1].json()["error"]["code"], "RATE_LIMITED")
 
 
 class FakeAPITimeoutError(RuntimeError):
@@ -489,7 +666,12 @@ class GeminiRetryTests(unittest.TestCase):
             self.assertEqual(client.interactions.create.call_args_list[0], client.interactions.create.call_args_list[1])
 
     def test_exhaustion_stops_after_three_total_attempts(self) -> None:
-        for error in (self.failure(429), self.failure(503), FakeAPITimeoutError("SECRET timeout")):
+        cases = [
+            (self.failure(429), 429, "RATE_LIMITED"),
+            (self.failure(503), 503, "gemini_unavailable"),
+            (FakeAPITimeoutError("SECRET timeout"), 503, "gemini_unavailable"),
+        ]
+        for error, expected_status, expected_code in cases:
             client = Mock()
             client.interactions.create.side_effect = error
             with self.subTest(error=type(error).__name__, status=getattr(error, "status_code", None)), patch.object(
@@ -498,8 +680,8 @@ class GeminiRetryTests(unittest.TestCase):
                 service.create_interaction(client, input="hello")
             self.assertEqual(client.interactions.create.call_count, 3)
             self.assertEqual([item.args[0] for item in sleep.call_args_list], [0.5, 1.0])
-            self.assertEqual(caught.exception.status, 503)
-            self.assertEqual(caught.exception.code, "gemini_unavailable")
+            self.assertEqual(caught.exception.status, expected_status)
+            self.assertEqual(caught.exception.code, expected_code)
             self.assertNotIn("SECRET", str(caught.exception))
             self.assertTrue(caught.exception.__suppress_context__)
 
@@ -523,7 +705,7 @@ class GeminiRetryTests(unittest.TestCase):
                 service.create_interaction(client, input="hello")
             client.interactions.create.assert_called_once()
             sleep.assert_not_called()
-            self.assertEqual(caught.exception.status, 502)
+            self.assertEqual(caught.exception.status, 503)
             self.assertNotIn("SECRET", str(caught.exception))
 
     def test_retry_after_tool_execution_does_not_repeat_action(self) -> None:
@@ -594,7 +776,7 @@ class GeminiFallbackTests(unittest.TestCase):
             with self.subTest(status=status), self.assertRaises(service.ChatError) as caught:
                 service.create_interaction(self.client, model=self.primary, input="hello")
             self.assertEqual(self.models(), [self.primary] * 3 + [self.fallback])
-            self.assertEqual(caught.exception.status, 503 if status == 503 else 502)
+            self.assertEqual(caught.exception.status, 503)
             self.assertNotIn("SECRET", str(caught.exception))
             self.assertTrue(caught.exception.__suppress_context__)
 
@@ -616,7 +798,7 @@ class GeminiFallbackTests(unittest.TestCase):
             with self.subTest(error=type(error).__name__), self.assertRaises(service.ChatError) as caught:
                 service.create_interaction(self.client, model=self.primary, input="hello")
             self.assertEqual(self.models(), [self.primary] * 3)
-            self.assertEqual(caught.exception.status, 503)
+            self.assertEqual(caught.exception.status, 429 if getattr(error, "status_code", None) == 429 else 503)
             self.assertEqual([item.args[0] for item in self.sleep.call_args_list], [0.5, 1.0])
 
     def test_disabled_or_identical_fallback_does_not_repeat_primary(self):
