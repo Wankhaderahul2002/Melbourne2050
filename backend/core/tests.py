@@ -6,6 +6,7 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APISimpleTestCase
 
+from .about_v3_content import ABOUT_V3_CONTENT
 from .area_data import get_area_records
 from .homepage_content import (
     ITERATION_2_FACTOR_KEYS,
@@ -28,6 +29,19 @@ from .liveability_v2_service import (
     get_liveability_v2_factor_score_lookup,
     get_liveability_v2_scores,
 )
+from .liveability_v3_content import (
+    LIVEABILITY_V3_FACTOR_KEYS,
+    LiveabilityV3ContentError,
+    get_liveability_v3_config as get_liveability_v3_static_config,
+)
+from .liveability_v3_service import (
+    LiveabilityV3DataSourceError,
+    build_liveability_v3_position_lookup,
+    build_liveability_v3_positions,
+    get_liveability_v3_config as get_liveability_v3_database_config,
+    get_liveability_v3_position_rows,
+    get_liveability_v3_preference_options,
+)
 
 
 VALID_WEIGHTS = {
@@ -49,6 +63,117 @@ MOCK_V2_DB_FACTOR_SCORES = {
     "healthcare": Decimal("76.5"),
     "schools": Decimal("71.2"),
     "green_space": Decimal("83.4"),
+}
+
+EXPECTED_LIVEABILITY_V3_INFO = {
+    "title": "Map Guide",
+    "subtitle": "Find an area that fits what matters to you.",
+    "getting_started": {
+        "title": "Start here",
+        "steps": [
+            {
+                "key": "choose_factors",
+                "title": "Choose what matters",
+                "description": "Select the liveability factors you care about.",
+            },
+            {
+                "key": "set_preferences",
+                "title": "Tell us what suits you",
+                "description": (
+                    "Adjust your preferences, importance and optional limits."
+                ),
+            },
+            {
+                "key": "explore_results",
+                "title": "Explore your matches",
+                "description": (
+                    "Use the map, Top 5 and Compare Areas to explore your results."
+                ),
+            },
+        ],
+    },
+    "map_guide": {
+        "title": "Reading the map",
+        "states": [
+            {
+                "key": "excluded",
+                "label": "Outside preferred range",
+                "description": (
+                    "This area falls outside one of your optional limits and is "
+                    "excluded from your ranking."
+                ),
+            },
+            {
+                "key": "no_data",
+                "label": "No Data",
+                "description": (
+                    "Required information is unavailable, so a personalised result "
+                    "cannot be calculated."
+                ),
+            },
+            {
+                "key": "recommended",
+                "label": "Recommended",
+                "description": "One of your Top 5 highest-ranked matches.",
+            },
+        ],
+    },
+    "match_explainer": {
+        "title": "What does match mean?",
+        "summary": "A higher match means an area is closer to what you selected.",
+        "details": [
+            "Each selected factor is compared with your preference.",
+            (
+                "Importance controls how strongly each factor contributes to your "
+                "personalised liveability result."
+            ),
+            "No Data is not treated as zero and does not reduce an area's score.",
+        ],
+    },
+    "future_projection": {
+        "title": "Future projections",
+        "summary": (
+            "Future results are projections based on available data and assumptions. "
+            "They are not guaranteed outcomes."
+        ),
+    },
+    "factors": [
+        {
+            "key": "population",
+            "label": "Population",
+            "description": "How dense you prefer an area to be.",
+        },
+        {
+            "key": "housing",
+            "label": "Housing",
+            "description": "How well weekly rent fits your preferred budget.",
+        },
+        {
+            "key": "environment",
+            "label": "Environment",
+            "description": "How close you prefer to be to the beach.",
+        },
+        {
+            "key": "green_space",
+            "label": "Green Space",
+            "description": "How much nearby green space you prefer.",
+        },
+        {
+            "key": "education",
+            "label": "Education",
+            "description": "How much access to nearby schools you prefer.",
+        },
+        {
+            "key": "healthcare",
+            "label": "Healthcare",
+            "description": "How close you prefer to be to a hospital.",
+        },
+        {
+            "key": "transport",
+            "label": "Transport",
+            "description": "How much public transport access you prefer.",
+        },
+    ],
 }
 
 
@@ -122,6 +247,101 @@ def build_mock_v2_year_results():
         }
         for year in SUPPORTED_YEARS
     ]
+
+
+def build_mock_v3_position_rows():
+    return [
+        {
+            "sa2_code": "206011106",
+            "year": 2026,
+            "factor_key": factor_key,
+            "position": 0 if factor_key == "population" else 50,
+            "value": {
+                "population": 0,
+                "housing": 520,
+                "environment": -8.2,
+                "green_space": 14.5,
+                "education": 7.1,
+                "healthcare": -2.6,
+                "transport": 340,
+            }[factor_key],
+            "availability": "available",
+            "quality_flag": "estimated" if factor_key == "housing" else "ok",
+            "is_extrapolated": factor_key == "transport",
+        }
+        for factor_key in LIVEABILITY_V3_FACTOR_KEYS
+    ]
+
+
+def build_mock_v3_position_db_rows():
+    return [
+        (
+            row["sa2_code"],
+            "Brunswick East",
+            row["year"],
+            row["factor_key"],
+            row["value"],
+            row["position"],
+            row["availability"],
+            row["quality_flag"],
+            row["is_extrapolated"],
+        )
+        for row in build_mock_v3_position_rows()
+    ]
+
+
+def build_mock_v3_preference_rows():
+    return [
+        (
+            factor_key,
+            "near" if factor_key in {"environment", "healthcare"} else "high",
+            "Near" if factor_key in {"environment", "healthcare"} else "High",
+            1,
+            Decimal("75.5"),
+        )
+        for factor_key in (
+            "transport",
+            "education",
+            "environment",
+            "green_space",
+            "healthcare",
+        )
+    ]
+
+
+def build_mock_v3_config():
+    options = {
+        factor_key: []
+        for factor_key in (
+            "environment",
+            "green_space",
+            "education",
+            "healthcare",
+            "transport",
+        )
+    }
+    for factor_code, option_code, option_label, option_order, target_position in (
+        build_mock_v3_preference_rows()
+    ):
+        options[factor_code].append({
+            "key": option_code,
+            "label": option_label,
+            "order": option_order,
+            "target_position": float(target_position),
+            "user_value": None,
+        })
+
+    return get_liveability_v3_static_config(options)
+
+
+def build_mock_v3_year_results():
+    area_records = [
+        {"sa2_code": "206011106", "name": "Brunswick East"},
+    ]
+    return build_liveability_v3_positions(
+        build_mock_v3_position_rows(),
+        area_records=area_records,
+    )
 
 
 class HomeApiTests(APISimpleTestCase):
@@ -358,6 +578,323 @@ class HomeV2ApiTests(APISimpleTestCase):
             status.HTTP_405_METHOD_NOT_ALLOWED,
         )
         self.assertIn("details", response.data["error"])
+
+
+class HomeV3ApiTests(APISimpleTestCase):
+    def test_home_v3_endpoint_returns_exact_contract_data(self):
+        response = self.client.get(reverse("home-v3"))
+
+        self.assertEqual(response.data["data"], ITERATION_2_HOME_PAGE_CONTENT)
+
+    def test_home_v3_endpoint_returns_success_response(self):
+        response = self.client.get(reverse("home-v3"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertIn("data", response.data)
+
+    def test_home_v3_endpoint_returns_all_top_level_sections(self):
+        response = self.client.get(reverse("home-v3"))
+
+        self.assertEqual(
+            list(response.data["data"]),
+            [
+                "project_name",
+                "hero",
+                "factors",
+                "why_liveability",
+                "priorities_demo",
+                "how_it_works",
+                "timeline",
+                "transparency",
+                "final_cta",
+            ],
+        )
+
+    def test_home_v3_endpoint_returns_six_factors_in_order(self):
+        response = self.client.get(reverse("home-v3"))
+        factors = response.data["data"]["factors"]
+
+        self.assertEqual(len(factors), 6)
+        self.assertEqual(
+            [factor["key"] for factor in factors],
+            list(ITERATION_2_FACTOR_KEYS),
+        )
+
+    def test_home_v3_factor_fields_match_contract(self):
+        response = self.client.get(reverse("home-v3"))
+
+        for factor in response.data["data"]["factors"]:
+            with self.subTest(factor=factor["key"]):
+                self.assertEqual(
+                    list(factor),
+                    [
+                        "key",
+                        "label",
+                        "short_description",
+                        "description",
+                        "order",
+                    ],
+                )
+
+    def test_home_v3_timeline_years_match_supported_years(self):
+        response = self.client.get(reverse("home-v3"))
+
+        self.assertEqual(
+            [
+                timeline_year["year"]
+                for timeline_year in response.data["data"]["timeline"]["years"]
+            ],
+            [
+                2026,
+                2027,
+                2032,
+                2037,
+                2042,
+                2047,
+                2052,
+            ],
+        )
+
+    def test_home_v3_cta_routes_are_correct(self):
+        response = self.client.get(reverse("home-v3"))
+        data = response.data["data"]
+
+        self.assertEqual(data["hero"]["primary_cta"]["route"], "/today")
+        self.assertEqual(data["hero"]["secondary_cta"]["route"], "/projection")
+        self.assertEqual(
+            data["priorities_demo"]["result"]["cta"]["route"],
+            "/today",
+        )
+        self.assertEqual(data["timeline"]["actions"][0]["route"], "/today")
+        self.assertEqual(data["timeline"]["actions"][1]["route"], "/projection")
+        self.assertEqual(data["final_cta"]["primary_cta"]["route"], "/today")
+        self.assertEqual(data["final_cta"]["secondary_cta"]["route"], "/projection")
+
+    def test_home_v3_interval_values_are_correct(self):
+        response = self.client.get(reverse("home-v3"))
+        data = response.data["data"]
+
+        self.assertEqual(
+            data["priorities_demo"]["tutorial"]["demo_interval_ms"],
+            3000,
+        )
+        self.assertEqual(data["timeline"]["animation_interval_ms"], 1200)
+
+    def test_home_v3_endpoint_rejects_non_get_method_using_error_format(self):
+        response = self.client.post(reverse("home-v3"), {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"]["status"],
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.assertIn("details", response.data["error"])
+
+
+class AboutV3ApiTests(APISimpleTestCase):
+    def test_about_v3_endpoint_returns_success_response(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+
+    def test_about_v3_endpoint_returns_exact_contract_data(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.data["data"], ABOUT_V3_CONTENT)
+
+    def test_about_v3_endpoint_returns_all_top_level_sections(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            list(response.data["data"]),
+            [
+                "hero",
+                "section_navigation",
+                "purpose",
+                "team",
+                "project",
+                "data",
+                "results",
+                "cta",
+                "disclaimer",
+            ],
+        )
+
+    def test_about_v3_navigation_and_hero_priority_panel_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+        data = response.data["data"]
+
+        self.assertEqual(
+            data["section_navigation"],
+            [
+                {"number": "01", "label": "Our purpose", "target": "purpose"},
+                {"number": "02", "label": "Our team", "target": "team"},
+                {"number": "03", "label": "Data & trust", "target": "data"},
+                {
+                    "number": "04",
+                    "label": "Understanding results",
+                    "target": "results",
+                },
+            ],
+        )
+        self.assertEqual(
+            data["hero"]["priority_panel"]["factors"],
+            [
+                "Population",
+                "Housing",
+                "Environment",
+                "Healthcare",
+                "Education",
+                "Green Space",
+                "Transport",
+            ],
+        )
+
+    def test_about_v3_team_members_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            response.data["data"]["team"]["members"],
+            [
+                {
+                    "id": "rui",
+                    "name": "Rui Fu",
+                    "discipline": "Artificial Intelligence",
+                    "discipline_short": "AI",
+                    "image": "/team/rui.png",
+                },
+                {
+                    "id": "rahul_w",
+                    "name": "Rahul W.",
+                    "discipline": "Data Science",
+                    "discipline_short": "DS",
+                    "image": "/team/rahulW.png",
+                },
+                {
+                    "id": "rahul_p",
+                    "name": "Rahul P.",
+                    "discipline": "Information Technology",
+                    "discipline_short": "IT",
+                    "image": "/team/rahulP.png",
+                },
+                {
+                    "id": "rhea",
+                    "name": "Rhea",
+                    "discipline": "Information Technology",
+                    "discipline_short": "IT",
+                    "image": "/team/rhea.png",
+                },
+                {
+                    "id": "eddie",
+                    "name": "Eddie",
+                    "discipline": "Business Information Systems",
+                    "discipline_short": "BIS",
+                    "image": "/team/eddie.png",
+                },
+            ],
+        )
+
+    def test_about_v3_sources_are_in_expected_order(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            [source["id"] for source in response.data["data"]["data"]["sources"]],
+            [
+                "population",
+                "population_projection",
+                "housing",
+                "environment",
+                "green_space",
+                "education",
+                "healthcare",
+                "transport",
+            ],
+        )
+
+    def test_about_v3_results_items_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            [item["key"] for item in response.data["data"]["results"]["items"]],
+            [
+                "personalised",
+                "no_data",
+                "projection",
+            ],
+        )
+
+    def test_about_v3_methodology_sections_match_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            [
+                section["key"]
+                for section in response.data["data"]["data"]["methodology"][
+                    "sections"
+                ]
+            ],
+            [
+                "geography",
+                "personalised_results",
+                "projections",
+                "missing_data",
+                "limitations",
+            ],
+        )
+
+    def test_about_v3_methodology_path_matches_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            response.data["data"]["data"]["methodology"]["full_methodology"][
+                "path"
+            ],
+            "/methodology",
+        )
+
+    def test_about_v3_sdg_number_matches_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.data["data"]["project"]["sdg"]["number"], 11)
+
+    def test_about_v3_disclaimer_back_action_matches_contract(self):
+        response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(
+            response.data["data"]["disclaimer"]["back_action"]["path"],
+            "/",
+        )
+
+    def test_about_v3_endpoint_rejects_post_with_standard_error_envelope(self):
+        response = self.client.post(reverse("about-v3"), {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"]["status"],
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.assertIn("details", response.data["error"])
+
+    def test_about_v3_endpoint_returns_standard_500_error(self):
+        with patch(
+            "core.views.get_about_v3_content",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("about-v3"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(
+            response.data["error"],
+            {
+                "status": status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "message": "Unable to load about page content.",
+            },
+        )
 
 
 class LiveabilityApiTests(APISimpleTestCase):
@@ -1119,6 +1656,437 @@ class LiveabilityV2ApiTests(APISimpleTestCase):
         )
 
 
+class LiveabilityV3ApiTests(APISimpleTestCase):
+    def setUp(self):
+        super().setUp()
+        config_patcher = patch(
+            "core.views.get_liveability_v3_config",
+            return_value=build_mock_v3_config(),
+        )
+        config_patcher.start()
+        self.addCleanup(config_patcher.stop)
+
+    def patch_v3_position_service(self, years=None):
+        service_patcher = patch(
+            "core.views.get_liveability_v3_positions",
+            return_value=years or build_mock_v3_year_results(),
+        )
+        service = service_patcher.start()
+        self.addCleanup(service_patcher.stop)
+
+        return service
+
+    def test_v3_config_endpoint_success(self):
+        response = self.client.get(reverse("liveability-v3-config"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(response.data["data"], build_mock_v3_config())
+
+    def test_v3_config_year_order_and_projection_years_match_contract(self):
+        response = self.client.get(reverse("liveability-v3-config"))
+        data = response.data["data"]
+
+        self.assertEqual(
+            data["supported_years"],
+            [2026, 2027, 2032, 2037, 2042, 2047, 2052],
+        )
+        self.assertEqual(data["projection_years"], [2027, 2032, 2037, 2042, 2047, 2052])
+
+    def test_v3_config_factor_order_and_metadata_match_contract(self):
+        response = self.client.get(reverse("liveability-v3-config"))
+        factors = response.data["data"]["factors"]
+
+        self.assertEqual(
+            [factor["key"] for factor in factors],
+            [
+                "population",
+                "housing",
+                "environment",
+                "green_space",
+                "education",
+                "healthcare",
+                "transport",
+            ],
+        )
+        self.assertNotIn("climate", LIVEABILITY_V3_FACTOR_KEYS)
+        self.assertNotIn("schools", LIVEABILITY_V3_FACTOR_KEYS)
+
+        for factor in factors:
+            with self.subTest(factor=factor["key"]):
+                self.assertTrue(factor["default_selected"])
+                self.assertEqual(factor["importance"], {
+                    "min": 1,
+                    "max": 5,
+                    "step": 1,
+                    "default": 3,
+                })
+
+        self.assertEqual(
+            [factor["order"] for factor in factors],
+            list(range(1, 8)),
+        )
+
+    def test_v3_config_population_and_housing_preferences_match_contract(self):
+        factors = {
+            factor["key"]: factor
+            for factor in self.client.get(
+                reverse("liveability-v3-config")
+            ).data["data"]["factors"]
+        }
+
+        self.assertEqual(
+            factors["population"]["options"],
+            [
+                {
+                    "key": "low",
+                    "label": "Low",
+                    "order": 1,
+                    "target_position": 0,
+                    "user_value": None,
+                },
+                {
+                    "key": "medium",
+                    "label": "Medium",
+                    "order": 2,
+                    "target_position": 50,
+                    "user_value": None,
+                },
+                {
+                    "key": "high",
+                    "label": "High",
+                    "order": 3,
+                    "target_position": 100,
+                    "user_value": None,
+                },
+            ],
+        )
+        self.assertEqual(factors["housing"]["match_type"], "at_most")
+        self.assertEqual(factors["housing"]["user_input"]["type"], "currency")
+
+        for factor_key in (
+            "environment",
+            "green_space",
+            "education",
+            "healthcare",
+            "transport",
+        ):
+            with self.subTest(factor=factor_key):
+                self.assertEqual(factors[factor_key]["options"], [
+                    {
+                        "key": (
+                            "near"
+                            if factor_key in {"environment", "healthcare"}
+                            else "high"
+                        ),
+                        "label": (
+                            "Near"
+                            if factor_key in {"environment", "healthcare"}
+                            else "High"
+                        ),
+                        "order": 1,
+                        "target_position": 75.5,
+                        "user_value": None,
+                    },
+                ])
+
+    def test_v3_config_filters_bands_and_recommendation_match_contract(self):
+        data = self.client.get(reverse("liveability-v3-config")).data["data"]
+
+        self.assertEqual(
+            data["importance_labels"],
+            {
+                "1": "Very low",
+                "2": "Low",
+                "3": "Moderate",
+                "4": "High",
+                "5": "Very high",
+            },
+        )
+        self.assertEqual(
+            data["filters"],
+            [
+                {
+                    "key": "max_weekly_rent",
+                    "label": "Maximum weekly rent",
+                    "operator": "lte",
+                    "source": {
+                        "type": "factor",
+                        "factor": "housing",
+                        "field": "value",
+                    },
+                    "input_type": "currency",
+                    "unit": "AUD/week",
+                    "step": 10,
+                    "default_active": False,
+                    "missing_behavior": "exclude",
+                },
+                {
+                    "key": "max_hospital_distance",
+                    "label": "Hospital access",
+                    "operator": "lte",
+                    "source": {
+                        "type": "factor",
+                        "factor": "healthcare",
+                        "field": "value",
+                    },
+                    "input_type": "number",
+                    "unit": "km",
+                    "step": 1,
+                    "default_active": False,
+                    "missing_behavior": "exclude",
+                },
+                {
+                    "key": "max_beach_distance",
+                    "label": "Beach access",
+                    "operator": "lte",
+                    "source": {
+                        "type": "factor",
+                        "factor": "environment",
+                        "field": "value",
+                    },
+                    "input_type": "number",
+                    "unit": "km",
+                    "step": 1,
+                    "default_active": False,
+                    "missing_behavior": "exclude",
+                },
+                {
+                    "key": "max_cbd_distance",
+                    "label": "Distance from Melbourne CBD",
+                    "operator": "lte",
+                    "source": {"type": "area", "field": "km_from_cbd"},
+                    "input_type": "number",
+                    "unit": "km",
+                    "step": 1,
+                    "default_active": False,
+                    "missing_behavior": "exclude",
+                },
+            ],
+        )
+        self.assertEqual(
+            data["result_bands"],
+            [
+                {"key": "low", "label": "Low", "min": 0, "max": 45},
+                {"key": "medium", "label": "Medium", "min": 46, "max": 75},
+                {"key": "high", "label": "High", "min": 76, "max": 100},
+            ],
+        )
+        self.assertEqual(
+            data["recommendation"],
+            {
+                "label": "Recommended",
+                "top_n": 5,
+                "primary_sort": {
+                    "field": "personalised_liveability",
+                    "direction": "desc",
+                },
+                "tie_breaker": {
+                    "field": "km_from_cbd",
+                    "direction": "asc",
+                },
+            },
+        )
+
+    def test_v3_areas_endpoint_success_and_matches_v1_areas(self):
+        v1_response = self.client.get(reverse("liveability-areas"))
+        v3_response = self.client.get(reverse("liveability-v3-areas"))
+
+        self.assertEqual(v3_response.status_code, status.HTTP_200_OK)
+        self.assertTrue(v3_response.data["success"])
+        self.assertEqual(v3_response.data["data"], v1_response.data["data"])
+
+        feature = v3_response.data["data"]["features"][0]
+        self.assertIn("sa2_code", feature["properties"])
+        self.assertIn("km_from_cbd", feature["properties"])
+
+    def test_v3_positions_endpoint_success_and_all_supported_years(self):
+        self.patch_v3_position_service()
+
+        response = self.client.get(reverse("liveability-v3-positions"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(
+            [year_result["year"] for year_result in response.data["data"]["years"]],
+            [2026, 2027, 2032, 2037, 2042, 2047, 2052],
+        )
+
+    def test_v3_positions_data_type_current_then_projection(self):
+        self.patch_v3_position_service()
+
+        response = self.client.get(reverse("liveability-v3-positions"))
+        years = response.data["data"]["years"]
+
+        self.assertEqual(years[0]["year"], 2026)
+        self.assertEqual(years[0]["data_type"], "current")
+
+        for year_result in years[1:]:
+            with self.subTest(year=year_result["year"]):
+                self.assertEqual(year_result["data_type"], "projection")
+
+    def test_v3_positions_area_and_factor_contract(self):
+        self.patch_v3_position_service()
+
+        response = self.client.get(reverse("liveability-v3-positions"))
+        area = response.data["data"]["years"][0]["areas"][0]
+
+        self.assertEqual(
+            list(area),
+            [
+                "sa2_code",
+                "name",
+                "factors_available",
+                "any_estimated",
+                "any_extrapolated",
+                "factors",
+            ],
+        )
+        self.assertEqual(
+            list(area["factors"]),
+            list(LIVEABILITY_V3_FACTOR_KEYS),
+        )
+        self.assertEqual(
+            list(area["factors"]["population"]),
+            [
+                "position",
+                "value",
+                "availability",
+                "quality_flag",
+                "is_extrapolated",
+            ],
+        )
+        self.assertNotIn("liveability_score", area)
+        self.assertNotIn("personalised_liveability", area)
+        self.assertNotIn("overall_score", area)
+        self.assertNotIn("weights", area)
+        self.assertNotIn("rank", area)
+
+    def test_v3_info_endpoint_success_and_returns_static_contract_content(self):
+        response = self.client.get(reverse("liveability-v3-info"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(response.data["data"], EXPECTED_LIVEABILITY_V3_INFO)
+
+    def test_v3_info_contract_keys_and_ordered_collections(self):
+        data = self.client.get(reverse("liveability-v3-info")).data["data"]
+
+        self.assertEqual(
+            list(data),
+            [
+                "title",
+                "subtitle",
+                "getting_started",
+                "map_guide",
+                "match_explainer",
+                "future_projection",
+                "factors",
+            ],
+        )
+        self.assertEqual(
+            [step["key"] for step in data["getting_started"]["steps"]],
+            ["choose_factors", "set_preferences", "explore_results"],
+        )
+        self.assertEqual(
+            [state["key"] for state in data["map_guide"]["states"]],
+            ["excluded", "no_data", "recommended"],
+        )
+        self.assertEqual(len(data["match_explainer"]["details"]), 3)
+        self.assertEqual(
+            [factor["key"] for factor in data["factors"]],
+            list(LIVEABILITY_V3_FACTOR_KEYS),
+        )
+
+    def test_v3_endpoints_reject_post_with_standard_error_envelope(self):
+        endpoint_names = [
+            "liveability-v3-config",
+            "liveability-v3-areas",
+            "liveability-v3-positions",
+            "liveability-v3-info",
+        ]
+
+        for endpoint_name in endpoint_names:
+            with self.subTest(endpoint=endpoint_name):
+                response = self.client.post(reverse(endpoint_name), {}, format="json")
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_405_METHOD_NOT_ALLOWED,
+                )
+                self.assertFalse(response.data["success"])
+                self.assertEqual(
+                    response.data["error"]["status"],
+                    status.HTTP_405_METHOD_NOT_ALLOWED,
+                )
+                self.assertIn("details", response.data["error"])
+
+    def test_v3_config_endpoint_returns_required_500_message(self):
+        with patch(
+            "core.views.get_liveability_v3_config",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("liveability-v3-config"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Unable to load liveability configuration.",
+        )
+
+    def test_v3_areas_endpoint_returns_required_500_message(self):
+        with patch(
+            "core.views.get_area_feature_collection",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("liveability-v3-areas"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Unable to load Greater Melbourne area data.",
+        )
+
+    def test_v3_positions_endpoint_returns_required_500_message(self):
+        with patch(
+            "core.views.get_liveability_v3_positions",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("liveability-v3-positions"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Unable to load liveability position data.",
+        )
+
+    def test_v3_info_endpoint_returns_required_500_message(self):
+        with patch(
+            "core.views.get_liveability_v3_info",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = self.client.get(reverse("liveability-v3-info"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Unable to load liveability information.",
+        )
+
+    def test_v3_info_endpoint_returns_invalid_config_500_message(self):
+        with patch(
+            "core.views.get_liveability_v3_info",
+            side_effect=LiveabilityV3ContentError("invalid"),
+        ):
+            response = self.client.get(reverse("liveability-v3-info"))
+
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(
+            response.data["error"]["message"],
+            "Liveability information configuration is invalid.",
+        )
+
+
 class LiveabilityServiceTests(TestCase):
     def patch_factor_score_cursor(self, rows=None):
         cursor_patcher = patch("core.liveability_service.connection.cursor")
@@ -1309,3 +2277,245 @@ class LiveabilityV2ServiceTests(TestCase):
             "schools": None,
             "green_space": None,
         })
+
+
+class LiveabilityV3ServiceTests(TestCase):
+    def patch_v3_cursor(self, rows):
+        cursor_patcher = patch("core.liveability_v3_service.connection.cursor")
+        cursor_factory = cursor_patcher.start()
+        self.addCleanup(cursor_patcher.stop)
+
+        cursor = cursor_factory.return_value.__enter__.return_value
+        cursor.fetchall.return_value = rows
+        return cursor
+
+    def test_preference_options_query_and_mapping_use_confirmed_view(self):
+        cursor = self.patch_v3_cursor(build_mock_v3_preference_rows())
+
+        options = get_liveability_v3_preference_options()
+
+        cursor.execute.assert_called_once()
+        query, query_params = cursor.execute.call_args.args
+        self.assertIn("FROM v_preference_config", query)
+        self.assertIn("factor_code IN (%s, %s, %s, %s, %s)", query)
+        self.assertEqual(
+            query_params,
+            [
+                "environment",
+                "green_space",
+                "education",
+                "healthcare",
+                "transport",
+            ],
+        )
+        self.assertEqual(options["environment"], [
+            {
+                "key": "near",
+                "label": "Near",
+                "order": 1,
+                "target_position": 75.5,
+                "user_value": None,
+            },
+        ])
+
+    def test_database_config_preserves_contract_factor_order(self):
+        self.patch_v3_cursor(build_mock_v3_preference_rows())
+
+        config = get_liveability_v3_database_config()
+
+        self.assertEqual(
+            [factor["key"] for factor in config["factors"]],
+            list(LIVEABILITY_V3_FACTOR_KEYS),
+        )
+
+    def test_position_query_uses_confirmed_view_and_supported_years(self):
+        cursor = self.patch_v3_cursor(build_mock_v3_position_db_rows())
+
+        rows = get_liveability_v3_position_rows()
+
+        cursor.execute.assert_called_once()
+        query, query_params = cursor.execute.call_args.args
+        self.assertIn("FROM v_position_detail", query)
+        self.assertIn("factor_code IN (%s, %s, %s, %s, %s, %s, %s)", query)
+        self.assertIn("year IN (%s, %s, %s, %s, %s, %s, %s)", query)
+        self.assertEqual(
+            query_params,
+            [
+                *LIVEABILITY_V3_FACTOR_KEYS,
+                2026,
+                2027,
+                2032,
+                2037,
+                2042,
+                2047,
+                2052,
+            ],
+        )
+        self.assertNotIn(2028, query_params)
+        self.assertEqual(len(rows), 7)
+
+    def test_position_lookup_preserves_valid_zero(self):
+        row = build_mock_v3_position_rows()[0]
+
+        factor = build_liveability_v3_position_lookup([row])[
+            ("206011106", 2026)
+        ]["population"]
+
+        self.assertEqual(factor, {
+            "position": 0.0,
+            "value": 0.0,
+            "availability": "available",
+            "quality_flag": "ok",
+            "is_extrapolated": False,
+        })
+
+    def test_position_lookup_normalises_missing_values(self):
+        row = build_mock_v3_position_rows()[0]
+        row.update({
+            "position": None,
+            "value": 42,
+            "availability": "insufficient_data",
+            "quality_flag": "estimated",
+            "is_extrapolated": True,
+        })
+
+        factor = build_liveability_v3_position_lookup([row])[
+            ("206011106", 2026)
+        ]["population"]
+
+        self.assertEqual(factor, {
+            "position": None,
+            "value": None,
+            "availability": "insufficient_data",
+            "quality_flag": None,
+            "is_extrapolated": True,
+        })
+
+    def test_position_lookup_returns_positive_distances(self):
+        rows = [
+            row
+            for row in build_mock_v3_position_rows()
+            if row["factor_key"] in {"environment", "healthcare"}
+        ]
+
+        factors = build_liveability_v3_position_lookup(rows)[
+            ("206011106", 2026)
+        ]
+
+        self.assertEqual(factors["environment"]["value"], 8.2)
+        self.assertEqual(factors["healthcare"]["value"], 2.6)
+        self.assertEqual(factors["environment"]["position"], 50.0)
+        self.assertEqual(factors["healthcare"]["position"], 50.0)
+
+    def test_positions_calculate_area_summary_metadata(self):
+        years = build_mock_v3_year_results()
+        area = years[0]["areas"][0]
+
+        self.assertEqual(area["factors_available"], 7)
+        self.assertTrue(area["any_estimated"])
+        self.assertTrue(area["any_extrapolated"])
+        self.assertEqual(
+            area["factors"]["housing"]["quality_flag"],
+            "estimated",
+        )
+        self.assertTrue(area["factors"]["transport"]["is_extrapolated"])
+
+    def test_decimal_position_values_become_json_safe_numbers(self):
+        row = build_mock_v3_position_rows()[0]
+        row.update({
+            "position": Decimal("12.25"),
+            "value": Decimal("345.67"),
+        })
+
+        factor = build_liveability_v3_position_lookup([row])[
+            ("206011106", 2026)
+        ]["population"]
+
+        self.assertEqual(factor["position"], 12.25)
+        self.assertEqual(factor["value"], 345.67)
+        self.assertIsInstance(factor["position"], float)
+        self.assertIsInstance(factor["value"], float)
+
+    def test_positions_fill_missing_factor_and_area_year_data(self):
+        years = build_liveability_v3_positions(
+            build_mock_v3_position_rows()[:1],
+            area_records=[
+                {"sa2_code": "206011106", "name": "Brunswick East"},
+            ],
+        )
+
+        current_area = years[0]["areas"][0]
+        future_area = years[1]["areas"][0]
+
+        self.assertEqual(current_area["factors_available"], 1)
+        self.assertEqual(
+            current_area["factors"]["housing"]["availability"],
+            "insufficient_data",
+        )
+        self.assertEqual(future_area["factors_available"], 0)
+        self.assertTrue(
+            all(
+                factor["position"] is None and factor["value"] is None
+                for factor in future_area["factors"].values()
+            )
+        )
+
+    def test_missing_education_and_green_space_follow_database_availability(self):
+        rows = build_mock_v3_position_rows()
+        for row in rows:
+            if row["factor_key"] in {"education", "green_space"}:
+                row.update({
+                    "position": None,
+                    "value": None,
+                    "availability": "insufficient_data",
+                    "quality_flag": None,
+                    "is_extrapolated": row["factor_key"] == "education",
+                })
+
+        years = build_liveability_v3_positions(
+            rows,
+            area_records=[
+                {"sa2_code": "206011106", "name": "Brunswick East"},
+            ],
+        )
+        area = years[0]["areas"][0]
+
+        self.assertEqual(area["factors_available"], 5)
+        for factor_key in ("education", "green_space"):
+            with self.subTest(factor=factor_key):
+                self.assertEqual(area["factors"][factor_key], {
+                    "position": None,
+                    "value": None,
+                    "availability": "insufficient_data",
+                    "quality_flag": None,
+                    "is_extrapolated": factor_key == "education",
+                })
+        self.assertTrue(area["any_extrapolated"])
+
+    def test_duplicate_position_rows_are_rejected(self):
+        row = build_mock_v3_position_rows()[0]
+
+        with self.assertRaises(LiveabilityV3DataSourceError):
+            build_liveability_v3_position_lookup([row, row.copy()])
+
+    def test_intermediate_database_years_are_not_returned(self):
+        intermediate_row = build_mock_v3_position_rows()[0]
+        intermediate_row["year"] = 2028
+
+        years = build_liveability_v3_positions(
+            [intermediate_row],
+            area_records=[
+                {"sa2_code": "206011106", "name": "Brunswick East"},
+            ],
+        )
+
+        self.assertEqual(
+            [year_result["year"] for year_result in years],
+            list(SUPPORTED_YEARS),
+        )
+        self.assertTrue(
+            all(
+                year_result["areas"][0]["factors_available"] == 0
+                for year_result in years
+            )
+        )

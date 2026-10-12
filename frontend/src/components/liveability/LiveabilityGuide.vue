@@ -1,15 +1,20 @@
 <script setup>
-import { computed, } from 'vue'
+import { computed, ref } from 'vue'
 
 const props = defineProps({
-  year: {
-    type: Number,
-    required: true,
-  },
-
   info: {
     type: Object,
     default: null,
+  },
+
+  resultBands: {
+    type: Array,
+    default: () => [],
+  },
+
+  isProjection: {
+    type: Boolean,
+    default: false,
   },
 
   error: {
@@ -20,76 +25,120 @@ const props = defineProps({
 
 const emit = defineEmits(['close'])
 
-//  GUIDE DATA
+const scoringOpen = ref(false)
+const factorsOpen = ref(false)
+
+/* =========================================================
+   GUIDE DATA
+========================================================= */
 
 const title = computed(
-  () => props.info?.title ?? 'Map Guide',
+  () => props.info?.title ?? ''
 )
 
-const subtitle = computed(
-  () => props.info?.subtitle ?? 'Understand how to use Melbourne Liveability.',
+const subtitle = computed(() =>
+  props.info?.subtitle ?? '',
 )
 
-const sections = computed(() => {
-  const incomingSections =
-    Array.isArray(props.info?.sections) ? props.info.sections : []
-
-  return [
-    ...incomingSections,
-  ].sort((a, b) => Number(a?.order ?? 0) - Number(b?.order ?? 0))
-})
-
-const factors = computed(() => {
-  const incomingFactors = Array.isArray(props.info?.factors) ? props.info.factors : []
-  return incomingFactors
-})
-
-const isProjection = computed(() =>
-  Number(props.year) > 2026,
+const gettingStarted = computed(() =>
+  props.info?.getting_started ?? null,
 )
+
+const mapGuide = computed(() =>
+  props.info?.map_guide ?? null,
+)
+
+const matchExplainer = computed(() =>
+  props.info?.match_explainer ?? null,
+)
+
+const futureProjection = computed(() =>
+  props.info?.future_projection ?? null,
+)
+
+const factors = computed(() =>
+  Array.isArray(props.info?.factors) ? props.info.factors : [],
+)
+
+/* =========================================================
+   PRESENTATION
+========================================================= */
+
+const BAND_COLOURS = [
+  '#d96b6b',
+  '#e1ad4f',
+  '#4b9b82',
+]
+
+function getBandColour(
+  index,
+  total,
+) {
+  if (index < 0 || total <= 0) {
+    return '#d9e1e8'
+  }
+
+  if (total === 1) {
+    return BAND_COLOURS[BAND_COLOURS.length - 1]
+  }
+
+  if (total === 2) {
+    return index === 0
+      ? BAND_COLOURS[0]
+      : BAND_COLOURS[BAND_COLOURS.length - 1]
+  }
+
+  if (total === BAND_COLOURS.length) {
+    return BAND_COLOURS[Math.min(index, BAND_COLOURS.length - 1)]
+  }
+
+  const colourIndex = Math.round((index / (total - 1)) * (BAND_COLOURS.length - 1))
+
+  return BAND_COLOURS[Math.min(colourIndex, BAND_COLOURS.length - 1,)]
+}
+
+function getBandStyle(index) {
+  return {
+    '--band-colour':
+      getBandColour(index, props.resultBands.length),
+  }
+}
 
 const factorIcons = {
   population: '◎',
   housing: '⌂',
-  climate: '☼',
-  healthcare: '✚',
-  schools: '▤',
+  environment: '≈',
   green_space: '♧',
+  education: '▤',
+  healthcare: '✚',
+  transport: '⇄',
 }
 
 function getFactorIcon(key) {
-  return (factorIcons[key] ?? '•')
+  return factorIcons[key] ?? '•'
 }
 
-//  SECTION CONTENT
-
-function getSectionContent(section) {
-  if (Array.isArray(section?.content,)) {
-    return section.content
-  }
-
-  if (typeof section?.content === 'string') {
-    return [section.content,]
-  }
-
-  return []
-}
+const stepIcons = [
+  '1',
+  '2',
+  '3',
+]
 </script>
 
 <template>
   <div class="guide-layer">
+    <button type="button" class="guide-backdrop" aria-label="Close map guide" @click="emit('close')" />
 
-    <button type="button" class="guide-backdrop" aria-label="Close map guide" @click=" emit('close')" />
     <aside class="liveability-guide" aria-label="Liveability map guide" @click.stop>
       <!-- HEADER -->
 
       <header class="guide-header">
-        <div>
+        <div class="guide-heading">
           <span class="guide-eyebrow">
             MAP GUIDE
           </span>
 
-          <h2>
+          <h2 v-if="title">
             {{ title }}
           </h2>
 
@@ -98,58 +147,180 @@ function getSectionContent(section) {
           </p>
         </div>
 
-        <button type="button" class="guide-close" aria-label="Close map guide" title="Close" @click=" emit('close')">
+        <button type="button" class="guide-close" aria-label="Close map guide" title="Close" @click="emit('close')">
           ×
         </button>
       </header>
 
+      <!-- CONTENT -->
 
       <div class="guide-content">
-        <!-- API ERROR -->
+        <!-- ERROR -->
 
-        <div v-if="error" class="guide-error">
+        <div v-if="error" class="guide-state guide-error">
           <strong>
             Map guide unavailable
           </strong>
 
-          <p>
+          <span>
             {{ error }}
-          </p>
+          </span>
         </div>
 
-        <!-- NO CONTENT -->
+        <!-- LOADING -->
 
-        <div v-else-if="!info" class="guide-loading">
+        <div v-else-if="!info" class="guide-state">
           Loading map guide...
         </div>
 
         <template v-else>
+          <!-- =================================================
+               START HERE
+          ================================================== -->
 
-          <section v-for="section in sections" :key="section.key ?? section.title" class="guide-section">
+          <section v-if="gettingStarted" class="guide-section guide-start">
             <h3>
-              {{ section.title }}
+              {{ gettingStarted.title }}
             </h3>
 
-            <ol v-if="section.key === 'getting_started'" class="instruction-list">
-              <li v-for="(item, index) in getSectionContent(section)" :key="index">
-                {{ item }}
-              </li>
-            </ol>
+            <div class="start-grid">
+              <article v-for="(step, index) in gettingStarted.steps" :key="step.key" class="start-step">
+                <span class="step-number">
+                  {{ stepIcons[index] ?? index + 1 }}
+                </span>
 
-            <div v-else class="section-content">
-              <p v-for="(item, index) in getSectionContent(section)" :key="index" class="section-text">
-                {{ item }}
-              </p>
+                <div class="step-copy">
+                  <strong>
+                    {{ step.title }}
+                  </strong>
+
+                  <p>
+                    {{ step.description }}
+                  </p>
+                </div>
+              </article>
             </div>
           </section>
 
-          <section v-if="factors.length > 0" class="guide-section">
-            <h3>
-              What each factor means
+          <!-- =================================================
+               READING THE MAP
+          ================================================== -->
+
+          <section v-if="mapGuide || resultBands.length > 0" class="guide-section">
+            <h3 v-if="mapGuide?.title">
+              {{ mapGuide.title }}
             </h3>
 
-            <div class="factor-list">
-              <div v-for="factor in factors" :key="factor.key" class="factor-item">
+            <!-- SCORE BANDS -->
+
+            <div v-if="resultBands.length > 0" class="map-legend">
+              <div v-for="(band, index) in resultBands" :key="band.key" class="legend-band">
+                <span class="legend-band-dot" :style="getBandStyle(index)" />
+
+                <div>
+                  <strong>
+                    {{ band.label }}
+                  </strong>
+
+                  <span>
+                    {{ band.min }}–{{ band.max }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- MAP STATES -->
+
+            <div v-if="mapGuide?.states?.length" class="map-state-list">
+              <article v-for="state in mapGuide.states" :key="state.key" class="map-state">
+                <span v-if="state.key === 'recommended'" class="state-recommended" aria-hidden="true">
+                  ★
+                </span>
+
+                <span v-else class="state-swatch" :class="`state-swatch--${state.key}`" aria-hidden="true" />
+
+                <div>
+                  <strong>
+                    {{ state.label }}
+                  </strong>
+
+                  <p>
+                    {{ state.description }}
+                  </p>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <!-- =================================================
+               MATCH EXPLAINER
+          ================================================== -->
+
+          <section v-if="matchExplainer" class="guide-section">
+            <div class="match-intro">
+              <div class="match-symbol">
+                %
+              </div>
+
+              <div>
+                <h3>
+                  {{ matchExplainer.title }}
+                </h3>
+
+                <p>
+                  {{ matchExplainer.summary }}
+                </p>
+              </div>
+            </div>
+
+            <button v-if="matchExplainer.details?.length" type="button" class="disclosure-button"
+              :aria-expanded="scoringOpen" @click="scoringOpen = !scoringOpen">
+              <span>
+                How it works
+              </span>
+
+              <span class="disclosure-chevron" aria-hidden="true">
+                {{ scoringOpen ? '⌃' : '⌄' }}
+              </span>
+            </button>
+
+            <div v-if="scoringOpen" class="disclosure-content">
+              <div v-for="(detail, index) in matchExplainer.details" :key="index" class="detail-row">
+                <span class="detail-dot" />
+
+                <p>
+                  {{ detail }}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- =================================================
+               FACTORS
+          ================================================== -->
+
+          <section v-if="factors.length > 0" class="guide-section">
+            <button type="button" class="section-disclosure" :aria-expanded="factorsOpen"
+              @click="factorsOpen = !factorsOpen">
+              <div>
+                <strong>
+                  Liveability factors
+                </strong>
+
+                <span>
+                  {{ factors.length }}
+                  factors used to personalise
+                  your results
+                </span>
+              </div>
+
+              <span class="disclosure-chevron" aria-hidden="true">
+                {{ factorsOpen ? '⌃' : '⌄' }}
+              </span>
+            </button>
+
+            <div v-if="factorsOpen" class="factor-list">
+              <article v-for="factor in factors" :key="factor.key" class="factor-item">
                 <span class="factor-icon" aria-hidden="true">
                   {{ getFactorIcon(factor.key) }}
                 </span>
@@ -162,47 +333,30 @@ function getSectionContent(section) {
                   <p>
                     {{ factor.description }}
                   </p>
-
-                  <p v-if="factor.higher_score_meaning" class="factor-meaning">
-                    {{ factor.higher_score_meaning }}
-                  </p>
                 </div>
-              </div>
+              </article>
             </div>
           </section>
 
-          <section class="guide-section">
-            <h3>
-              {{ isProjection ? 'Projection being viewed' : 'Current conditions' }}
-            </h3>
+          <!-- =================================================
+               FUTURE PROJECTION
+          ================================================== -->
 
-            <div class="year-context" :class="{ 'year-context--projection': isProjection }">
-              <span class="year-context-value">
-                {{ year }}
-              </span>
+          <section v-if="isProjection && futureProjection" class="projection-note">
+            <span class="projection-icon" aria-hidden="true">
+              ◷
+            </span>
 
-              <div>
-                <strong>
-                  {{ isProjection ? 'Projection' : 'Current' }}
-                </strong>
+            <div>
+              <strong>
+                {{ futureProjection.title }}
+              </strong>
 
-                <p>
-                  {{ isProjection ? 'You are viewing projected liveability conditions for this year.' :
-                    'You are viewingcurrent liveability conditions for Melbourne.' }}
-                </p>
-              </div>
+              <p>
+                {{ futureProjection.summary }}
+              </p>
             </div>
           </section>
-
-          <div class="transparency-note">
-            <strong>
-              Your results are personalised
-            </strong>
-
-            <p>
-              Changing selected factors or priorities can change area scores, rankings and your Top 5 Recommended Areas.
-            </p>
-          </div>
         </template>
       </div>
     </aside>
@@ -213,62 +367,42 @@ function getSectionContent(section) {
 .guide-layer {
   position: absolute;
   inset: 0;
-
   width: 100%;
   height: 100%;
-
   pointer-events: auto;
 }
 
 .guide-backdrop {
   position: absolute;
   inset: 0;
-
   z-index: 1;
-
   width: 100%;
   height: 100%;
-
   padding: 0;
-
   border: 0;
-
-  background:
-    rgba(19, 47, 43, 0.04);
-
+  background: rgba(19, 47, 43, 0.05);
   cursor: default;
 }
 
+/* =========================================================
+   PANEL
+========================================================= */
+
 .liveability-guide {
   position: absolute;
-
   top: 0;
   right: 0;
   bottom: 0;
-
   z-index: 2;
-
-  width: 450px;
-
-  max-width:
-    min(450px,
-      100vw);
-
+  width: 420px;
+  max-width: min(420px, 100vw);
   display: flex;
   flex-direction: column;
-
   overflow: hidden;
-
-  border-left:
-    1px solid rgba(26, 100, 89, 0.15);
-
+  border-left: 1px solid rgba(26, 100, 89, 0.15);
   background: #ffffff;
-
-  box-shadow:
-    -8px 0 30px rgba(28, 67, 61, 0.10);
-
-  animation:
-    guide-slide-in 180ms ease-out;
+  box-shadow: -8px 0 30px rgba(28, 67, 61, 0.10);
+  animation: guide-slide-in 180ms ease-out;
 }
 
 @keyframes guide-slide-in {
@@ -283,389 +417,495 @@ function getSectionContent(section) {
   }
 }
 
+/* =========================================================
+   HEADER
+========================================================= */
+
 .guide-header {
   flex-shrink: 0;
-
   display: flex;
   align-items: flex-start;
-  justify-content:
-    space-between;
-
-  gap: 20px;
-
-  padding:
-    30px 34px 24px;
-
-  border-bottom:
-    1px solid var(--color-border);
-
+  justify-content: space-between;
+  gap: 18px;
+  padding: 22px 24px 18px;
+  border-bottom: 1px solid var(--color-border);
   background: #ffffff;
+}
+
+.guide-heading {
+  min-width: 0;
 }
 
 .guide-eyebrow {
   display: block;
-
-  margin-bottom: 9px;
-
-  color:
-    var(--color-primary);
-
-  font-size: 10px;
+  margin-bottom: 6px;
+  color: var(--color-primary);
+  font-size: 8px;
   font-weight: 800;
-
-  letter-spacing:
-    0.16em;
+  letter-spacing: 0.15em;
 }
 
 .guide-header h2 {
-  max-width: 320px;
-
   margin: 0;
-
-  color:
-    var(--color-text);
-
-  font-size: 24px;
+  color: var(--color-text);
+  font-size: 20px;
   font-weight: 780;
-
-  line-height: 1.12;
+  line-height: 1.15;
 }
 
 .guide-subtitle {
-  max-width: 320px;
-
-  margin:
-    9px 0 0;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 10px;
-  line-height: 1.5;
+  max-width: 300px;
+  margin: 6px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 9px;
+  line-height: 1.45;
 }
 
 .guide-close {
-  width: 40px;
-  height: 40px;
-
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-
   display: grid;
   place-items: center;
-
   padding: 0;
-
-  border:
-    1px solid rgba(26, 100, 89, 0.15);
-
+  border: 1px solid rgba(26, 100, 89, 0.14);
   border-radius: 50%;
-
   background: #ffffff;
-
-  color:
-    var(--color-text);
-
-  font-size: 20px;
-
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: 18px;
   cursor: pointer;
 }
 
 .guide-close:hover,
 .guide-close:focus-visible {
   background: #edf7f4;
-
-  color:
-    var(--color-primary);
-
+  color: var(--color-primary);
   outline: none;
 }
 
-/* CONTENT */
+/* =========================================================
+   CONTENT
+========================================================= */
 
 .guide-content {
   flex: 1;
   min-height: 0;
-
   overflow-y: auto;
-
-  padding:
-    0 34px 34px;
-
+  padding: 0 24px 24px;
   scrollbar-width: thin;
-
-  scrollbar-color:
-    rgba(26, 100, 89, 0.28) transparent;
+  scrollbar-color: rgba(26, 100, 89, 0.28) transparent;
 }
 
 .guide-section {
-  padding:
-    22px 0;
-
-  border-bottom:
-    1px solid var(--color-border);
+  padding: 18px 0;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .guide-section h3 {
-  margin:
-    0 0 12px;
-
-  color:
-    var(--color-text);
-
-  font-size: 15px;
+  margin: 0 0 11px;
+  color: var(--color-text);
+  font-size: 12px;
   font-weight: 750;
-
   line-height: 1.3;
 }
 
-.section-content {
-  display: flex;
-  flex-direction: column;
+/* =========================================================
+   API STATES
+========================================================= */
 
-  gap: 9px;
-}
-
-.section-text {
-  margin: 0;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.section-text strong {
-  color:
-    var(--color-text);
-}
-
-/* API STATE */
-
-.guide-loading {
-  margin-top: 22px;
-
-  padding: 14px;
-
-  border-radius: 9px;
-
-  background:
-    #edf6f3;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 10px;
+.guide-state {
+  margin-top: 18px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #edf6f3;
+  color: var(--color-text-secondary);
+  font-size: 9px;
 }
 
 .guide-error {
-  margin-top: 22px;
-
-  padding: 14px;
-
-  border:
-    1px solid rgba(183, 121, 31, 0.2);
-
-  border-radius: 9px;
-
-  background:
-    #fff8e7;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid rgba(183, 121, 31, 0.18);
+  background: #fff8e7;
+  color: #8b621f;
 }
 
 .guide-error strong {
-  display: block;
-
-  margin-bottom: 5px;
-
-  color:
-    #8b621f;
-
-  font-size: 10px;
-}
-
-.guide-error p {
-  margin: 0;
-
-  color:
-    #8b621f;
-
   font-size: 9px;
-  line-height: 1.5;
 }
 
-/* INSTRUCTIONS */
+/* =========================================================
+   START HERE
+========================================================= */
 
-.instruction-list {
-  margin: 0;
-
-  padding-left: 22px;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.instruction-list li+.instruction-list li {
-  margin-top: 6px;
-}
-
-/* FACTORS */
-
-.factor-list {
+.start-grid {
   display: flex;
   flex-direction: column;
-
-  gap: 14px;
+  gap: 7px;
 }
 
-.factor-item {
+.start-step {
   display: grid;
-
-  grid-template-columns:
-    36px minmax(0, 1fr);
-
-  align-items: start;
-
-  gap: 11px;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #f7faf9;
 }
 
-.factor-icon {
-  width: 36px;
-  height: 36px;
-
+.step-number {
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-
-  border-radius: 8px;
-
-  background: #e4f3ee;
-
-  color:
-    var(--color-primary);
-
-  font-size: 16px;
-}
-
-.factor-item strong {
-  display: block;
-
-  margin-bottom: 3px;
-
-  color:
-    var(--color-text);
-
-  font-size: 11px;
-}
-
-.factor-item p {
-  margin: 0;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 10px;
-  line-height: 1.45;
-}
-
-.factor-item .factor-meaning {
-  margin-top: 5px;
-
-  color:
-    var(--color-primary);
-
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: #ffffff;
   font-size: 9px;
-}
-
-/* ACTIVE YEAR */
-
-.year-context {
-  display: flex;
-  align-items: center;
-
-  gap: 12px;
-
-  padding: 12px;
-
-  border-radius: 9px;
-
-  background: #edf6f3;
-}
-
-.year-context--projection {
-  background: #f4f1ff;
-}
-
-.year-context-value {
-  min-width: 52px;
-
-  color:
-    var(--color-primary);
-
-  font-size: 20px;
   font-weight: 800;
 }
 
-.year-context--projection .year-context-value {
-  color: #6b4bd1;
+.step-copy {
+  min-width: 0;
 }
 
-.year-context strong {
+.step-copy strong {
   display: block;
-
   margin-bottom: 2px;
-
-  color:
-    var(--color-text);
-
+  color: var(--color-text);
   font-size: 9px;
+  font-weight: 750;
 }
 
-.year-context p {
+.step-copy p {
   margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 8px;
+  line-height: 1.4;
+}
 
-  color:
-    var(--color-text-secondary);
+/* =========================================================
+   SCORE BANDS
+========================================================= */
 
+.map-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.legend-band {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: #f7faf9;
+}
+
+.legend-band-dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--band-colour);
+}
+
+.legend-band div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.legend-band strong {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: 8px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend-band span:last-child {
+  color: var(--color-text-secondary);
+  font-size: 7px;
+}
+
+/* =========================================================
+   MAP STATES
+========================================================= */
+
+.map-state-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.map-state {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: #fafbfb;
+}
+
+.state-swatch,
+.state-recommended {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+}
+
+.state-swatch {
+  border-radius: 5px;
+}
+
+.state-swatch--excluded {
+  background: #e3e7e5;
+}
+
+.state-swatch--no_data {
+  border: 1px dashed #69736f;
+  background: #9aa39f;
+}
+
+.state-recommended {
+  color: #7c5ce7;
+  font-size: 15px;
+}
+
+.map-state strong {
+  display: block;
+  margin-bottom: 1px;
+  color: var(--color-text);
+  font-size: 8px;
+}
+
+.map-state p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 7px;
+  line-height: 1.4;
+}
+
+/* =========================================================
+   MATCH EXPLAINER
+========================================================= */
+
+.match-intro {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.match-symbol {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #e7f4ef;
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.match-intro h3 {
+  margin: 0 0 3px;
+}
+
+.match-intro p {
+  margin: 0;
+  color: var(--color-text-secondary);
   font-size: 8px;
   line-height: 1.45;
 }
 
-/* TRANSPARENCY */
+/* =========================================================
+   DISCLOSURE
+========================================================= */
 
-.transparency-note {
-  margin-top: 22px;
-
-  padding: 14px;
-
-  border-radius: 9px;
-
-  background: #edf6f3;
+.disclosure-button,
+.section-disclosure {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-family: inherit;
+  cursor: pointer;
 }
 
-.transparency-note strong {
-  display: block;
+.disclosure-button {
+  margin-top: 11px;
+  font-size: 8px;
+  font-weight: 750;
+}
 
-  margin-bottom: 5px;
-
-  color:
-    var(--color-primary);
-
+.disclosure-chevron {
+  flex-shrink: 0;
   font-size: 10px;
+  font-weight: 800;
 }
 
-.transparency-note p {
+.disclosure-content {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #f7faf9;
+}
+
+.detail-row {
+  display: grid;
+  grid-template-columns: 5px minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+}
+
+.detail-dot {
+  width: 4px;
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.detail-row p {
   margin: 0;
-
-  color:
-    var(--color-text-secondary);
-
-  font-size: 9px;
-  line-height: 1.5;
+  color: var(--color-text-secondary);
+  font-size: 8px;
+  line-height: 1.45;
 }
 
-/* MOBILE */
+/* =========================================================
+   FACTOR DISCLOSURE
+========================================================= */
+
+.section-disclosure {
+  text-align: left;
+}
+
+.section-disclosure div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.section-disclosure strong {
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.section-disclosure span:not(.disclosure-chevron) {
+  color: var(--color-text-secondary);
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+.factor-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.factor-item {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: #f7faf9;
+}
+
+.factor-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: #e4f3ee;
+  color: var(--color-primary);
+  font-size: 13px;
+}
+
+.factor-item strong {
+  display: block;
+  margin-bottom: 1px;
+  color: var(--color-text);
+  font-size: 8px;
+}
+
+.factor-item p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 7px;
+  line-height: 1.4;
+}
+
+/* =========================================================
+   PROJECTION
+========================================================= */
+
+.projection-note {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  margin-top: 18px;
+  padding: 11px;
+  border-radius: 8px;
+  background: #f4f1ff;
+}
+
+.projection-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ebe5ff;
+  color: #6b4bd1;
+  font-size: 13px;
+}
+
+.projection-note strong {
+  display: block;
+  margin-bottom: 3px;
+  color: #5640a7;
+  font-size: 9px;
+}
+
+.projection-note p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 8px;
+  line-height: 1.45;
+}
+
+/* =========================================================
+   MOBILE
+========================================================= */
 
 @media (max-width: 700px) {
   .liveability-guide {
@@ -674,17 +914,15 @@ function getSectionContent(section) {
   }
 
   .guide-header {
-    padding:
-      22px 22px 18px;
-  }
-
-  .guide-header h2 {
-    font-size: 20px;
+    padding: 19px 20px 16px;
   }
 
   .guide-content {
-    padding:
-      0 22px 25px;
+    padding: 0 20px 22px;
+  }
+
+  .guide-header h2 {
+    font-size: 18px;
   }
 }
 </style>
