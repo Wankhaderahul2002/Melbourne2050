@@ -8,6 +8,7 @@ from .about_v3_content import get_about_v3_content
 from .homepage_content import (
     get_home_page_content,
     get_iteration_2_home_page_content,
+    get_iteration_3_home_page_content,
 )
 from .liveability_constants import (
     CURRENT_YEAR,
@@ -92,7 +93,7 @@ def home_v2(request):
 def home_v3(request):
     return Response({
         "success": True,
-        "data": get_iteration_2_home_page_content(),
+        "data": get_iteration_3_home_page_content(),
     })
 
 
