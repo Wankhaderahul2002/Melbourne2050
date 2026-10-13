@@ -7,9 +7,9 @@ Queries execute through the existing Django connection. Iteration 3 positions ar
 from copy import deepcopy
 
 if __package__:
-    from .constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS, MAX_LIMIT, MAX_COMPARISON_AREAS
+    from .constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS, MAX_LIMIT, MAX_COMPARISON_AREAS, POSITION_FACTORS
 else:
-    from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS, MAX_LIMIT, MAX_COMPARISON_AREAS
+    from constants import FACTOR_ALIASES, MAX_YEAR, METADATA_QUERIES, MIN_YEAR, SUPPORTED_FACTORS, MAX_LIMIT, MAX_COMPARISON_AREAS, POSITION_FACTORS
 
 AREA = {"type": "string", "description": "Greater Melbourne area name (canonical, short or partial) or SA2 code. Ambiguous matches require user clarification; never choose a candidate yourself. After selection, use its SA2 code."}
 YEAR = {
@@ -19,6 +19,10 @@ YEAR = {
 FACTOR = {
     "type": "string", "enum": sorted(SUPPORTED_FACTORS | FACTOR_ALIASES.keys()),
     "description": "Canonical database factor; schools is an alias for education.",
+}
+PREFERENCE_FACTOR = {
+    "type": "string", "enum": sorted(set(POSITION_FACTORS) | FACTOR_ALIASES.keys()),
+    "description": "A supported explorer preference factor; schools means education.",
 }
 OPTIONAL_FACTOR = {"anyOf": [FACTOR, {"type": "null"}], "description": "Timeseries: omit for all factors. Rankings/display: a named factor is needed; omission returns an explicit unavailable result, never a universal score."}
 FACTORS = {"type": "array", "items": FACTOR}
@@ -54,6 +58,44 @@ GET_AREA_SCORES_TOOL = _tool(
 )
 
 TOOLS = [
+    _tool(
+        "update_preference",
+        "Request a partial preference update in the explorer, preserving other settings. "
+        "Read current preferences with get_ui_state first. Rent/budget changes are SOFT "
+        "housing user_value updates in AUD/week, not hard limits. Use get_filter_options "
+        "for supported options/ranges. Never invent option keys, matching rules or a numeric "
+        "target for an ambiguous relative request. Changing a numeric closest target clears "
+        "its old named option. The frontend must apply the request before confirming success.",
+        {"factor": PREFERENCE_FACTOR, "updates": {"type": "object", "properties": {
+            "match_type": {"type": "string", "enum": ["closest", "at_most"]},
+            "option_key": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+            "target_position": {"anyOf": [{"type": "number", "minimum": 0, "maximum": 100}, {"type": "null"}]},
+            "user_value": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}]},
+        }, "additionalProperties": False}}, ["factor", "updates"],
+    ),
+    _tool(
+        "set_factor_importance",
+        "Request one factor's importance on the existing scale: 1 Very low, 2 Low, "
+        "3 Moderate, 4 High, 5 Very high. Preserve all other factors. 'Not important anymore' "
+        "is ambiguous: ask whether to remove the factor or lower its importance. Zero is unsupported.",
+        {"factor": PREFERENCE_FACTOR, "importance": {"type": "integer", "minimum": 1, "maximum": 5}},
+        ["factor", "importance"],
+    ),
+    _tool(
+        "set_hard_limit",
+        "Request one explicit must-have maximum, preserving preferences and other hard limits. "
+        "Use only for explicit exclusion/only-consider/must-have requests, never for a soft preference. "
+        "Supported limits are inclusive (at most), in AUD/week for rent and km for distances. "
+        "Disclose inclusive semantics; clarify if strictly below is required. null removes only this limit. "
+        "No custom operator or arbitrary filter source is accepted.",
+        {"key": {"type": "string", "enum": ["max_weekly_rent", "max_hospital_distance", "max_beach_distance", "max_cbd_distance"]},
+         "value": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}]}}, ["key", "value"],
+    ),
+    _tool("get_filter_options", "Read the explorer's supported preference options, control ranges, "
+          "importance labels and hard limits. Specify factor for its database-configured named options. "
+          "Do not guess a target for 'more' if multiple settings would fit; ask a brief clarification.",
+          {"factor": {"anyOf": [PREFERENCE_FACTOR, {"type": "null"}],
+                      "description": "Specify a factor for its configured options; omit for the general settings contract."}}, []),
     GET_AREA_SCORES_TOOL,
     _tool(
         "compare_areas",

@@ -1,6 +1,7 @@
 """Validate chat messages and frontend-reported state without touching a database."""
 
 from rest_framework import serializers
+import json
 
 from core.liveability_v3_content import (
     LIVEABILITY_V3_FACTOR_KEYS,
@@ -148,6 +149,15 @@ class PersonalisedContextSerializer(StrictSerializer):
             raise serializers.ValidationError(
                 f"Unsupported hard-limit key(s): {', '.join(sorted(invalid))}."
             )
+        return value
+
+    def validate(self, value):
+        try:
+            encoded = json.dumps(value, allow_nan=False)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError("Context must contain finite JSON values.") from None
+        if len(encoded) > 16000 or len(value.get("comparison_areas", [])) > 2:
+            raise serializers.ValidationError("Please send a smaller context snapshot.")
         return value
 
 

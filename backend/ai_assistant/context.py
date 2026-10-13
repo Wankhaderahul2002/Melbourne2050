@@ -15,6 +15,10 @@ def apply_ui_action(action: dict) -> None:
     if state is None:
         return
     name, parameters = action["action"], action["parameters"]
+    if name in {"update_preference", "set_factor_importance", "set_hard_limit"}:
+        # The service records the pending action. Preferences stay frontend-reported
+        # until the next snapshot; do not create a fictitious area/year selection.
+        return
     requested = state.setdefault("requested_ui_state", deepcopy(state.get("ui_state", UI_DEFAULTS)))
     if name == "select_area":
         requested.update(selected_area=parameters["area"], sa2_code=parameters["sa2_code"])
@@ -50,13 +54,18 @@ def get_ui_state() -> dict:
     """
     state = _state.get() or {}
     reported = state.get("ui_state", {})
+    frontend = state.get("frontend_context") or {}
     current = state.get("requested_ui_state", reported)
     return deepcopy({
         "selected_area": current.get("selected_area"),
         "sa2_code": current.get("sa2_code"),
-        "year": current.get("year"),
-        "active_factors": current.get("active_factors"),
-        "state_source": "server_requested" if "requested_ui_state" in state else "frontend_reported" if reported else "not_reported",
+        "year": current.get("year", frontend.get("year")),
+        "active_factors": current.get("active_factors", frontend.get("selected_factors")),
+        "preferences": frontend.get("preferences", {}),
+        "importance": frontend.get("importance", {}),
+        "hard_limits": frontend.get("hard_limits", {}),
+        "frontend_context": frontend,
+        "state_source": "server_requested" if "requested_ui_state" in state else "frontend_reported" if reported or frontend else "not_reported",
         "reported_ui_state": reported,
         "previous_recommendations": state.get("previous_recommendations"),
         "pending_actions": state.get("pending_actions", []),

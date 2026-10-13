@@ -5,12 +5,18 @@ from inspect import signature
 
 if __package__:
     from . import functions
+    from . import filter_actions
     from .data_service import AreaResolutionError
 else:
     import functions
+    import filter_actions
     from data_service import AreaResolutionError
 
 FUNCTION_HANDLERS: dict[str, Callable[..., dict]] = {
+    "update_preference": filter_actions.update_preference,
+    "set_factor_importance": filter_actions.set_factor_importance,
+    "set_hard_limit": filter_actions.set_hard_limit,
+    "get_filter_options": filter_actions.get_filter_options,
     "get_area_scores": functions.get_area_scores,
     "compare_areas": functions.compare_areas,
     "get_area_timeseries": functions.get_area_timeseries,

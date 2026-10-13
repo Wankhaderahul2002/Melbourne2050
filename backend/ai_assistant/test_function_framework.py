@@ -153,8 +153,8 @@ class FrameworkTests(unittest.TestCase):
                     execute_function("reset_view", {})
                 self.assertIs(caught.exception, error)
 
-    def test_tool_contracts_match_all_fifteen_handlers(self) -> None:
-        self.assertEqual(len(TOOLS), 15)
+    def test_tool_contracts_match_all_handlers(self) -> None:
+        self.assertEqual(len(TOOLS), 19)
         self.assertEqual({tool["name"] for tool in TOOLS}, set(FUNCTION_HANDLERS))
         for tool in TOOLS:
             with self.subTest(name=tool["name"]):
