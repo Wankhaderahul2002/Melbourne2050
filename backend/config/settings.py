@@ -61,9 +61,9 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
-    'django.middleware.common.CommonMiddleware',
     'corsheaders.middleware.CorsMiddleware',
+    'ai_assistant.middleware.ChatSessionMiddleware',
+    'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
@@ -105,6 +105,17 @@ DATABASES = {
     }
 }
 
+
+# Enable assistant database reads only on EC2 after checking the schema/permissions.
+AI_ASSISTANT_DB_ENABLED = os.getenv("AI_ASSISTANT_DB_ENABLED", "False").lower() == "true"
+
+# Existing database sessions remain the default. Local UI-only chat can use
+# django.contrib.sessions.backends.signed_cookies without accessing RDS.
+SESSION_ENGINE = os.getenv("DJANGO_SESSION_ENGINE", "django.contrib.sessions.backends.db")
+# Same-site development works with Lax; cross-site HTTPS deployments can opt in
+# to SameSite=None and Secure through their existing process environment.
+SESSION_COOKIE_SAMESITE = os.getenv("DJANGO_SESSION_COOKIE_SAMESITE", "Lax")
+SESSION_COOKIE_SECURE = os.getenv("DJANGO_SESSION_COOKIE_SECURE", "False").lower() == "true"
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
@@ -160,6 +171,7 @@ CORS_ALLOWED_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
+CORS_ALLOW_CREDENTIALS = True
 
 LOG_LEVEL = os.getenv("DJANGO_LOG_LEVEL", "INFO")
 
@@ -200,6 +212,7 @@ LOGGING = {
 
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "core.exceptions.custom_exception_handler",
+    "DEFAULT_THROTTLE_RATES": {"ai_chat": "20/min"},
 }
 
 STATIC_URL = "static/"
